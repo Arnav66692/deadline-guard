@@ -334,6 +334,47 @@ static void run_hog(long trials, int *all_ok, int ncpu) {
     finish(&s, &m, trials, all_ok);
 }
 
+static long read_pid(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    long pid = -1;
+    if (fscanf(f, "%ld", &pid) != 1) pid = -1;
+    fclose(f);
+    return pid;
+}
+
+/* SLM owns the policy. Kill it and require a new process whose actions are accepted again. */
+static void run_slm(long trials, int *all_ok) {
+    stage s;
+    marks m;
+    begin(&s, &m, "slm");
+    char pid_path[256];
+    snprintf(pid_path, sizeof pid_path, "%s/policy.pid", g_bin);
+    for (long i = 0; i < trials; i++) {
+        long pid = read_pid(pid_path);
+        s.trials++;
+        uint64_t hellos = sup_counter(&S->hellos);
+        if (pid <= 0 || kill((pid_t)pid, SIGKILL) == -1) {
+            fprintf(stderr, "slm trial %ld: no policy to kill (pid %ld)\n", i, pid);
+            s.no_fallback++;
+            continue;
+        }
+        int restarted = 0;
+        for (long t = 0; t < 15000 && !restarted; t += 5) {
+            long now = read_pid(pid_path);
+            if (now > 0 && now != pid && sup_counter(&S->hellos) > hellos) restarted = 1;
+            else dg_sleep_ms(5);
+        }
+        uint64_t base = sup_counter(&S->ai_cmds);
+        if (restarted && wait_ai(base, 5, 5000)) s.passed++;
+        else {
+            fprintf(stderr, "slm trial %ld: not back (restarted=%d)\n", i, restarted);
+            s.no_fallback++;
+        }
+    }
+    finish(&s, &m, trials, all_ok);
+}
+
 int main(int argc, char **argv) {
     long trials = 1000;
     const char *faults = "kill,hang,late,hog,bad";
@@ -382,6 +423,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "late")) run_late(trials, &all_ok);
         else if (!strcmp(f, "bad")) run_bad(trials, &all_ok);
         else if (!strcmp(f, "hog")) run_hog(trials, &all_ok, ncpu);
+        else if (!strcmp(f, "slm")) run_slm(trials, &all_ok);
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }
     }
     printf(all_ok ? "TORTURE PASS\n" : "TORTURE FAIL\n");

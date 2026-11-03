@@ -30,7 +30,7 @@ case "${1:-}" in
   ssh) shift; vm_ssh "$@" ;;
   push)
     vm_ssh "mkdir -p /tmp/dg/results"
-    scp "${SSH_OPTS[@]}" -P "$PORT" "$ROOT"/build/x86_64/dg_* root@127.0.0.1:/tmp/dg/ ;;
+    scp "${SSH_OPTS[@]}" -P "$PORT" "$ROOT"/build/x86_64/dg_* "$ROOT"/config/* root@127.0.0.1:/tmp/dg/ ;;
   guard)
     # Fresh actuator and supervisor, detached so ssh doesn't wait on them.
     vm_ssh 'slay -f dg_torture dg_policy dg_supervisor dg_actuator 2>/dev/null; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup ./dg_supervisor >supervisor.log 2>&1 </dev/null & sleep 1' ;;
