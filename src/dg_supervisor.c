@@ -1,0 +1,244 @@
+/*
+ * dg_supervisor: the only process allowed to command the actuator.
+ *
+ * A periodic timer pulse marks every frame boundary, so a missing AI action is
+ * noticed because the timer fired, not because anything polled. The policy
+ * stays reply-blocked between frames and is released at the next tick with the
+ * frame number it must answer, which is how a late answer is recognised as stale.
+ */
+#include <errno.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/dispatch.h>
+#include <sys/iomsg.h>
+#include <sys/mman.h>
+#include "dg_os.h"
+#include "dg_proto.h"
+
+#define DG_PULSE_TICK (_PULSE_CODE_MINAVAIL + 1)
+
+typedef union {
+    struct _pulse pulse;
+    struct _io_connect connect;
+    uint16_t type;
+    dg_msg msg;
+} dg_rx;
+
+static dg_sup_log *g_log;
+static dg_envelope g_env;
+static dg_pose g_last;
+static int g_act_fd = -1;
+static uint64_t g_frame;
+static int g_started, g_served;
+static int g_client_scoid = -1; /* The connection that sent a clean hello. */
+static rcvid_t g_pending_rcvid = -1;
+static int g_pending_scoid = -1;
+static uint32_t g_consecutive, g_stop_after = 3;
+
+static void log_event(uint32_t type, uint32_t kind, uint64_t frame, uint64_t deadline, uint64_t done) {
+    uint64_t h = atomic_load_explicit(&g_log->head, memory_order_relaxed);
+    dg_event *e = &g_log->ev[h % DG_RING];
+    e->frame = frame;
+    e->deadline_ns = deadline;
+    e->done_ns = done;
+    e->type = type;
+    e->kind = kind;
+    atomic_store_explicit(&g_log->head, h + 1, memory_order_release);
+}
+
+static int command(uint64_t frame, dg_cmd_kind kind, const dg_pose *pose) {
+    dg_cmd c = {.frame = frame, .kind = kind, .pose = *pose};
+    if (write(g_act_fd, &c, sizeof c) != (ssize_t)sizeof c) {
+        atomic_fetch_add(&g_log->write_errors, 1);
+        return -1;
+    }
+    return 0;
+}
+
+static void issue_fallback(uint64_t frame) {
+    dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);
+    g_consecutive++;
+    command(frame, kind, &g_last);
+    uint64_t done = dg_now_ns();
+    uint64_t deadline = dg_deadline_ns(g_log->t0_ns, g_log->period_ns, frame);
+    if (done >= dg_fallback_limit_ns(g_log->t0_ns, g_log->period_ns, frame))
+        atomic_fetch_add(&g_log->late_fallbacks, 1);
+    atomic_fetch_add(&g_log->fallbacks, 1);
+    log_event(DG_EV_FALLBACK, kind, frame, deadline, done);
+}
+
+static void reply_frame(rcvid_t rcvid, uint64_t frame, uint32_t status) {
+    dg_reply r = {.frame = frame, .status = status};
+    MsgReply(rcvid, EOK, &r, sizeof r); /* The client may be gone already, that is fine. */
+}
+
+static void on_tick(void) {
+    uint64_t now = dg_now_ns();
+    uint64_t k = dg_period_index(g_log->t0_ns, g_log->period_ns, now);
+    uint64_t lag = now - (g_log->t0_ns + k * g_log->period_ns);
+    if (lag > atomic_load(&g_log->worst_tick_lag_ns)) atomic_store(&g_log->worst_tick_lag_ns, lag);
+    if (!g_started) {
+        g_started = 1;
+    } else {
+        if (k <= g_frame) return;
+        /* Normally one frame. More means the supervisor itself overran, and each
+           extra fallback is then logged late and counted against us. */
+        for (uint64_t f = g_frame; f < k; f++) {
+            if (!(f == g_frame && g_served)) issue_fallback(f);
+        }
+    }
+    g_frame = k;
+    g_served = 0;
+    atomic_store(&g_log->current_frame, k);
+    if (g_pending_rcvid != -1) {
+        reply_frame(g_pending_rcvid, k, DG_ST_OK);
+        g_pending_rcvid = -1;
+    }
+}
+
+static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
+    /* The timer pulse lands up to one clock tick after the boundary. An action arriving
+       in that gap is already past its deadline, so close the frame before judging it. */
+    if (g_started && dg_now_ns() >= dg_deadline_ns(g_log->t0_ns, g_log->period_ns, g_frame)) on_tick();
+    switch (dg_classify(scoid == g_client_scoid, g_frame, m->frame, g_served)) {
+    case DG_ACCEPT: {
+        dg_pose out;
+        if (dg_envelope_apply(&g_env, &g_last, &m->pose, &out) > 0) {
+            atomic_fetch_add(&g_log->clamped, 1);
+            log_event(DG_EV_CLAMPED, DG_CMD_AI, m->frame, 0, dg_now_ns());
+        }
+        if (command(g_frame, DG_CMD_AI, &out) == 0) {
+            g_last = out;
+            g_served = 1;
+            g_consecutive = 0;
+            atomic_fetch_add(&g_log->ai_cmds, 1);
+            atomic_store(&g_log->last_ai_frame, g_frame);
+        }
+        g_pending_rcvid = rcvid; /* Released at the next tick. */
+        g_pending_scoid = scoid;
+        return;
+    }
+    case DG_STALE:
+        atomic_fetch_add(&g_log->stale, 1);
+        log_event(DG_EV_STALE, DG_CMD_AI, m->frame, 0, dg_now_ns());
+        reply_frame(rcvid, g_frame, DG_ST_STALE);
+        return;
+    case DG_NO_HELLO:
+        atomic_fetch_add(&g_log->rejected_no_hello, 1);
+        reply_frame(rcvid, g_frame, DG_ST_REJECTED);
+        return;
+    default:
+        atomic_fetch_add(&g_log->rejected_other, 1);
+        reply_frame(rcvid, g_frame, DG_ST_REJECTED);
+        return;
+    }
+}
+
+static int parse_int(const char *s) {
+    return (int)strtol(s, NULL, 10);
+}
+
+int main(int argc, char **argv) {
+    long period_ms = 33;
+    int prio = 100, cpu = 1, opt;
+    while ((opt = getopt(argc, argv, "p:P:c:s:")) != -1) {
+        switch (opt) {
+        case 'p': period_ms = parse_int(optarg); break;
+        case 'P': prio = parse_int(optarg); break;
+        case 'c': cpu = parse_int(optarg); break;
+        case 's': g_stop_after = (uint32_t)parse_int(optarg); break;
+        default:
+            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after]\n");
+            return 2;
+        }
+    }
+
+    shm_unlink(DG_SHM_SUP);
+    g_log = dg_shm(DG_SHM_SUP, sizeof *g_log, 1);
+    if (!g_log) { perror("shm"); return 1; }
+    memset(g_log, 0, sizeof *g_log);
+    dg_envelope_default(&g_env);
+
+    dg_pin_cpu(cpu);
+    dg_set_rt(SCHED_FIFO, prio);
+    if (mlockall(MCL_CURRENT | MCL_FUTURE) == -1) perror("mlockall (continuing)");
+
+    name_attach_t *att = name_attach(NULL, DG_NAME, 0);
+    if (!att) { perror("name_attach"); return 1; }
+
+    for (int i = 0; i < 500 && g_act_fd == -1; i++) {
+        g_act_fd = open(DG_ACTUATOR_PATH, O_WRONLY);
+        if (g_act_fd == -1) dg_sleep_ms(10);
+    }
+    if (g_act_fd == -1) { perror("open actuator"); return 1; }
+
+    int coid = ConnectAttach(0, 0, att->chid, _NTO_SIDE_CHANNEL, 0);
+    if (coid == -1) { perror("ConnectAttach"); return 1; }
+    struct sigevent ev;
+    SIGEV_PULSE_INIT(&ev, coid, prio, DG_PULSE_TICK, 0);
+    timer_t timer;
+    if (timer_create(CLOCK_MONOTONIC, &ev, &timer) == -1) { perror("timer_create"); return 1; }
+
+    uint64_t period_ns = (uint64_t)period_ms * 1000000ull;
+    uint64_t t0 = dg_now_ns() + 100000000ull;
+    g_log->period_ns = period_ns;
+    g_log->t0_ns = t0;
+    struct itimerspec its = {
+        .it_value = {(time_t)(t0 / 1000000000ull), (long)(t0 % 1000000000ull)},
+        .it_interval = {(time_t)(period_ns / 1000000000ull), (long)(period_ns % 1000000000ull)},
+    };
+    if (timer_settime(timer, TIMER_ABSTIME, &its, NULL) == -1) { perror("timer_settime"); return 1; }
+    atomic_store(&g_log->ready, 1);
+
+    for (;;) {
+        dg_rx rx;
+        struct _msg_info info;
+        rcvid_t rcvid = MsgReceive(att->chid, &rx, sizeof rx, &info);
+        if (rcvid == -1) {
+            if (errno == EINTR) continue;
+            perror("MsgReceive");
+            return 1;
+        }
+        if (rcvid == 0) {
+            switch (rx.pulse.code) {
+            case DG_PULSE_TICK:
+                on_tick();
+                break;
+            case _PULSE_CODE_UNBLOCK:
+                /* A client died or was signalled while reply-blocked. Let it go. */
+                if ((rcvid_t)rx.pulse.value.sival_long == g_pending_rcvid) g_pending_rcvid = -1;
+                MsgError((rcvid_t)rx.pulse.value.sival_long, EINTR);
+                break;
+            case _PULSE_CODE_DISCONNECT:
+                if (rx.pulse.scoid == g_pending_scoid) {
+                    g_pending_rcvid = -1;
+                    g_pending_scoid = -1;
+                }
+                /* Only the connection that said hello loses trust: a replacement's hello
+                   can get here before the old client's disconnect. */
+                if (rx.pulse.scoid == g_client_scoid) g_client_scoid = -1;
+                ConnectDetach(rx.pulse.scoid);
+                break;
+            default:
+                break;
+            }
+            continue;
+        }
+        if (rx.type == _IO_CONNECT) {
+            MsgReply(rcvid, EOK, NULL, 0); /* name_open() handshake */
+            continue;
+        }
+        if (rx.type == DG_MSG_HELLO) {
+            /* A clean first message. Only now will this client's actions count. */
+            g_client_scoid = info.scoid;
+            atomic_fetch_add(&g_log->hellos, 1);
+            reply_frame(rcvid, g_frame, DG_ST_OK);
+            continue;
+        }
+        if (rx.type == DG_MSG_ACTION) {
+            on_action(rcvid, info.scoid, &rx.msg);
+            continue;
+        }
+        MsgError(rcvid, ENOSYS);
+    }
+}

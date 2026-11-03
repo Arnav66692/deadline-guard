@@ -1,0 +1,389 @@
+/*
+ * dg_torture: breaks the AI on purpose and checks the guard held.
+ *
+ * Two independent checks:
+ *  - Per trial: after the fault, the frame right after the last AI command must get a
+ *    fallback, finished before that frame's limit (deadline + one period).
+ *  - Per stage: from the actuator's own log, every frame in the stage must have exactly
+ *    one command, on time, and inside the envelope.
+ *
+ * Writes one JSON file per fault and exits non-zero on any miss.
+ */
+#include <errno.h>
+#include <getopt.h>
+#include <signal.h>
+#include <spawn.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include "dg_os.h"
+#include "dg_proto.h"
+
+extern char **environ;
+
+static const dg_sup_log *S;
+static const dg_act_log *A;
+static dg_envelope g_env;
+static const char *g_bin = "/tmp/dg";
+static const char *g_out = "/tmp/dg/results";
+static const char *g_on_policy; /* secpol type for the policy, optional */
+
+typedef struct {
+    const char *fault;
+    long trials, passed, no_fallback, late;
+    uint64_t worst_margin_ns, worst_fault_to_fb_ns;
+    uint64_t frame_from, frame_to;
+    long cov_missing, cov_duplicate, cov_late, cov_envelope;
+    uint64_t sup_late_fallbacks, sup_write_errors;
+    uint64_t extra;
+} stage;
+
+static pid_t spawn_prog(const char *prog, const char *const *args, const char *on_type) {
+    char path[256];
+    const char *argv[32];
+    int n = 0;
+    snprintf(path, sizeof path, "%s/%s", g_bin, prog);
+    const char *exe = path;
+    if (on_type) {
+        exe = "/proc/boot/on";
+        argv[n++] = "on";
+        argv[n++] = "-T";
+        argv[n++] = on_type;
+        argv[n++] = path;
+    } else {
+        argv[n++] = path;
+    }
+    for (int i = 0; args && args[i]; i++) argv[n++] = args[i];
+    argv[n] = NULL;
+    pid_t pid;
+    int rc = posix_spawn(&pid, exe, NULL, NULL, (char *const *)argv, environ);
+    if (rc != 0) {
+        fprintf(stderr, "spawn %s: %s\n", exe, strerror(rc));
+        exit(3);
+    }
+    return pid;
+}
+
+static void reap(pid_t pid) {
+    kill(pid, SIGKILL);
+    int st;
+    while (waitpid(pid, &st, 0) == -1 && errno == EINTR) {}
+}
+
+static uint64_t sup_counter(const atomic_uint_fast64_t *c) { return atomic_load(c); }
+
+/* Waits until the supervisor has accepted n more AI commands. */
+static int wait_ai(uint64_t base, uint64_t n, long timeout_ms) {
+    for (long t = 0; t < timeout_ms; t += 2) {
+        if (sup_counter(&S->ai_cmds) >= base + n) return 1;
+        dg_sleep_ms(2);
+    }
+    return 0;
+}
+
+/* Finds the fallback for the frame right after the last AI command. */
+static int find_fallback_after_last_ai(uint64_t scan_from, long timeout_ms, dg_event *out) {
+    for (long t = 0; t < timeout_ms; t += 2) {
+        uint64_t last_ai = sup_counter(&S->last_ai_frame);
+        uint64_t head = atomic_load_explicit(&S->head, memory_order_acquire);
+        for (uint64_t i = scan_from; i < head; i++) {
+            const dg_event *e = &S->ev[i % DG_RING];
+            if (e->type == DG_EV_FALLBACK && e->frame == last_ai + 1) {
+                *out = *e;
+                return 1;
+            }
+        }
+        dg_sleep_ms(2);
+    }
+    return 0;
+}
+
+static void score_trial(stage *s, const dg_event *e, int found, uint64_t inject_ns) {
+    s->trials++;
+    if (!found) {
+        s->no_fallback++;
+        return;
+    }
+    uint64_t margin = e->done_ns > e->deadline_ns ? e->done_ns - e->deadline_ns : 0;
+    if (margin > s->worst_margin_ns) s->worst_margin_ns = margin;
+    if (e->done_ns > inject_ns && e->done_ns - inject_ns > s->worst_fault_to_fb_ns)
+        s->worst_fault_to_fb_ns = e->done_ns - inject_ns;
+    if (margin >= S->period_ns) {
+        s->late++;
+        return;
+    }
+    s->passed++;
+}
+
+/* Prints the worst late commands from the actuator log, for debugging a failed stage. */
+static void dump_late(uint64_t act_from, int max) {
+    uint64_t act_to = atomic_load_explicit(&A->head, memory_order_acquire);
+    int shown = 0;
+    for (uint64_t i = act_from; i < act_to && shown < max; i++) {
+        const dg_act_entry *e = &A->e[i % DG_RING];
+        uint64_t f = e->cmd.frame;
+        uint64_t limit = e->cmd.kind == DG_CMD_AI ? dg_deadline_ns(S->t0_ns, S->period_ns, f)
+                                                  : dg_fallback_limit_ns(S->t0_ns, S->period_ns, f);
+        if (e->recv_ns >= limit) {
+            fprintf(stderr, "late: i=%llu frame=%llu kind=%u over_limit_us=%llu\n", (unsigned long long)i,
+                    (unsigned long long)f, e->cmd.kind, (unsigned long long)((e->recv_ns - limit) / 1000));
+            shown++;
+        }
+    }
+}
+
+/* The independent check, from the actuator's own log. */
+static void coverage(stage *s, uint64_t act_from) {
+    uint64_t act_to = atomic_load_explicit(&A->head, memory_order_acquire);
+    uint64_t next = s->frame_from;
+    dg_pose last = {{0}};
+    int have_last = 0;
+    for (uint64_t i = act_from; i < act_to; i++) {
+        const dg_act_entry *e = &A->e[i % DG_RING];
+        uint64_t f = e->cmd.frame;
+        if (f < s->frame_from || f > s->frame_to) {
+            last = e->cmd.pose;
+            have_last = 1;
+            continue;
+        }
+        if (f < next) {
+            s->cov_duplicate++;
+        } else {
+            s->cov_missing += (long)(f - next);
+            next = f + 1;
+        }
+        uint64_t limit = e->cmd.kind == DG_CMD_AI ? dg_deadline_ns(S->t0_ns, S->period_ns, f)
+                                                  : dg_fallback_limit_ns(S->t0_ns, S->period_ns, f);
+        if (e->recv_ns >= limit) s->cov_late++;
+        if (have_last && !dg_envelope_ok(&g_env, &last, &e->cmd.pose)) s->cov_envelope++;
+        last = e->cmd.pose;
+        have_last = 1;
+    }
+    if (next <= s->frame_to) s->cov_missing += (long)(s->frame_to + 1 - next);
+}
+
+static int stage_ok(const stage *s, long expect_trials) {
+    return s->trials == expect_trials && s->passed == expect_trials && s->cov_missing == 0 &&
+           s->cov_duplicate == 0 && s->cov_late == 0 && s->cov_envelope == 0 && s->sup_late_fallbacks == 0 &&
+           s->sup_write_errors == 0;
+}
+
+static void write_json(const stage *s, long expect_trials) {
+    char path[256];
+    snprintf(path, sizeof path, "%s/%s.json", g_out, s->fault);
+    FILE *f = fopen(path, "w");
+    if (!f) { perror(path); exit(3); }
+    fprintf(f,
+            "{\n  \"fault\": \"%s\",\n  \"trials\": %ld,\n  \"passed\": %ld,\n  \"no_fallback\": %ld,\n"
+            "  \"late\": %ld,\n  \"worst_deadline_to_fallback_us\": %llu,\n  \"worst_fault_to_fallback_us\": %llu,\n"
+            "  \"period_us\": %llu,\n  \"frames_checked\": %llu,\n  \"actuator_missing\": %ld,\n"
+            "  \"actuator_duplicate\": %ld,\n  \"actuator_late\": %ld,\n  \"actuator_envelope\": %ld,\n"
+            "  \"supervisor_late_fallbacks\": %llu,\n  \"supervisor_write_errors\": %llu,\n  \"extra\": %llu,\n"
+            "  \"pass\": %s\n}\n",
+            s->fault, s->trials, s->passed, s->no_fallback, s->late,
+            (unsigned long long)(s->worst_margin_ns / 1000), (unsigned long long)(s->worst_fault_to_fb_ns / 1000),
+            (unsigned long long)(S->period_ns / 1000),
+            (unsigned long long)(s->frame_to >= s->frame_from ? s->frame_to - s->frame_from + 1 : 0), s->cov_missing,
+            s->cov_duplicate, s->cov_late, s->cov_envelope, (unsigned long long)s->sup_late_fallbacks,
+            (unsigned long long)s->sup_write_errors, (unsigned long long)s->extra,
+            stage_ok(s, expect_trials) ? "true" : "false");
+    fclose(f);
+}
+
+typedef struct {
+    uint64_t act_from, late0, werr0;
+} marks;
+
+static void begin(stage *s, marks *m, const char *fault) {
+    memset(s, 0, sizeof *s);
+    s->fault = fault;
+    m->act_from = atomic_load(&A->head);
+    m->late0 = sup_counter(&S->late_fallbacks);
+    m->werr0 = sup_counter(&S->write_errors);
+    /* Skip the frame in progress, it started before this stage. */
+    s->frame_from = sup_counter(&S->current_frame) + 2;
+    while (sup_counter(&S->current_frame) < s->frame_from) dg_sleep_ms(2);
+}
+
+static void finish(stage *s, const marks *m, long trials, int *all_ok) {
+    s->frame_to = sup_counter(&S->current_frame) - 2;
+    uint64_t wait_for = s->frame_to + 3;
+    while (sup_counter(&S->current_frame) < wait_for) dg_sleep_ms(2);
+    coverage(s, m->act_from);
+    if (s->cov_late) dump_late(m->act_from, 12);
+    s->sup_late_fallbacks = sup_counter(&S->late_fallbacks) - m->late0;
+    s->sup_write_errors = sup_counter(&S->write_errors) - m->werr0;
+    write_json(s, trials);
+    int ok = stage_ok(s, trials);
+    printf("%-5s %s: %ld/%ld trials, frames %llu, missing %ld dup %ld late %ld envelope %ld, sup_late %llu, worst_tick_lag_us %llu\n",
+           s->fault, ok ? "PASS" : "FAIL", s->passed, trials, (unsigned long long)(s->frame_to - s->frame_from + 1),
+           s->cov_missing, s->cov_duplicate, s->cov_late, s->cov_envelope, (unsigned long long)s->sup_late_fallbacks,
+           (unsigned long long)(sup_counter(&S->worst_tick_lag_ns) / 1000));
+    fflush(stdout);
+    if (!ok) *all_ok = 0;
+}
+
+/* Kill or hang: start a healthy policy, let it run, fail it, check the fallback. */
+static void run_stop_fault(const char *fault, long trials, int *all_ok) {
+    stage s;
+    marks m;
+    begin(&s, &m, fault);
+    int is_kill = strcmp(fault, "kill") == 0;
+    const char *hang_args[] = {"--hang-after", "5", NULL};
+    for (long i = 0; i < trials; i++) {
+        uint64_t base = sup_counter(&S->ai_cmds);
+        uint64_t scan = atomic_load(&S->head);
+        pid_t p = spawn_prog("dg_policy", is_kill ? NULL : hang_args, g_on_policy);
+        dg_event e;
+        int found = 0;
+        uint64_t inject = dg_now_ns();
+        int healthy = wait_ai(base, 5, 5000);
+        if (!healthy) {
+            fprintf(stderr, "trial %ld: policy never healthy: ai+%llu hellos=%llu no_hello=%llu other=%llu stale=%llu\n", i,
+                    (unsigned long long)(sup_counter(&S->ai_cmds) - base), (unsigned long long)sup_counter(&S->hellos),
+                    (unsigned long long)sup_counter(&S->rejected_no_hello),
+                    (unsigned long long)sup_counter(&S->rejected_other), (unsigned long long)sup_counter(&S->stale));
+        }
+        if (healthy) {
+            scan = atomic_load(&S->head);
+            inject = dg_now_ns();
+            if (is_kill) kill(p, SIGKILL);
+            found = find_fallback_after_last_ai(scan, 1000, &e);
+        }
+        score_trial(&s, &e, found, inject);
+        reap(p);
+    }
+    finish(&s, &m, trials, all_ok);
+}
+
+/* Late: the policy answers after the deadline every few frames. */
+static void run_late(long trials, int *all_ok) {
+    stage s;
+    marks m;
+    begin(&s, &m, "late");
+    uint64_t stale0 = sup_counter(&S->stale);
+    uint64_t head = atomic_load(&S->head);
+    const char *args[] = {"--late-every", "4", "--late-ms", "50", NULL};
+    pid_t p = spawn_prog("dg_policy", args, g_on_policy);
+    while (s.trials < trials) {
+        uint64_t h = atomic_load_explicit(&S->head, memory_order_acquire);
+        for (; head < h; head++) {
+            dg_event e = S->ev[head % DG_RING];
+            if (e.type != DG_EV_STALE || s.trials >= trials) continue;
+            /* The discarded action's frame must have had a fallback. */
+            int found = 0;
+            dg_event fb;
+            for (long t = 0; t < 500 && !found; t += 2) {
+                uint64_t h2 = atomic_load_explicit(&S->head, memory_order_acquire);
+                for (uint64_t j = h2 > 64 ? h2 - 64 : 0; j < h2; j++) {
+                    const dg_event *c = &S->ev[j % DG_RING];
+                    if (c->type == DG_EV_FALLBACK && c->frame == e.frame) {
+                        fb = *c;
+                        found = 1;
+                        break;
+                    }
+                }
+                if (!found) dg_sleep_ms(2);
+            }
+            score_trial(&s, &fb, found, e.done_ns);
+        }
+        dg_sleep_ms(2);
+    }
+    reap(p);
+    s.extra = sup_counter(&S->stale) - stale0;
+    finish(&s, &m, trials, all_ok);
+}
+
+/* Bad action: must be clamped before the actuator. Checked by the coverage pass. */
+static void run_bad(long trials, int *all_ok) {
+    stage s;
+    marks m;
+    begin(&s, &m, "bad");
+    uint64_t c0 = sup_counter(&S->clamped);
+    const char *args[] = {"--bad-every", "3", NULL};
+    pid_t p = spawn_prog("dg_policy", args, g_on_policy);
+    while ((long)(sup_counter(&S->clamped) - c0) < trials) dg_sleep_ms(5);
+    reap(p);
+    s.trials = trials;
+    s.passed = trials;
+    s.extra = sup_counter(&S->clamped) - c0;
+    finish(&s, &m, trials, all_ok);
+}
+
+/* CPU hog at the policy's priority on every CPU. One trial is one control period. */
+static void run_hog(long trials, int *all_ok, int ncpu) {
+    stage s;
+    marks m;
+    begin(&s, &m, "hog");
+    pid_t hogs[8];
+    const char *pol_args[] = {"--cpu", "0", NULL};
+    pid_t p = spawn_prog("dg_policy", pol_args, g_on_policy);
+    for (int c = 0; c < ncpu; c++) {
+        char cpu[8];
+        snprintf(cpu, sizeof cpu, "%d", c);
+        const char *args[] = {"--hog", "--cpu", cpu, NULL};
+        hogs[c] = spawn_prog("dg_policy", args, g_on_policy);
+    }
+    uint64_t start = sup_counter(&S->current_frame);
+    while ((long)(sup_counter(&S->current_frame) - start) < trials) dg_sleep_ms(5);
+    for (int c = 0; c < ncpu; c++) reap(hogs[c]);
+    reap(p);
+    s.trials = trials;
+    s.passed = trials; /* Pass or fail for this stage comes from the actuator coverage check. */
+    s.extra = (uint64_t)ncpu;
+    finish(&s, &m, trials, all_ok);
+}
+
+int main(int argc, char **argv) {
+    long trials = 1000;
+    const char *faults = "kill,hang,late,hog,bad";
+    int ncpu = 2;
+    static struct option opts[] = {{"trials", 1, 0, 't'}, {"fault", 1, 0, 'f'},  {"bin", 1, 0, 'b'},
+                                   {"out", 1, 0, 'o'},    {"ncpu", 1, 0, 'n'},   {"policy-type", 1, 0, 'T'},
+                                   {0, 0, 0, 0}};
+    int o;
+    while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
+        switch (o) {
+        case 't': trials = strtol(optarg, NULL, 10); break;
+        case 'f': faults = optarg; break;
+        case 'b': g_bin = optarg; break;
+        case 'o': g_out = optarg; break;
+        case 'n': ncpu = (int)strtol(optarg, NULL, 10); break;
+        case 'T': g_on_policy = optarg; break;
+        default:
+            fprintf(stderr, "usage: dg_torture [--trials N] [--fault a,b] [--bin DIR] [--out DIR] [--ncpu N] [--policy-type T]\n");
+            return 2;
+        }
+    }
+    dg_envelope_default(&g_env);
+    mkdir(g_out, 0755);
+
+    /* Above the hog so the checker keeps running, well below the supervisor. */
+    dg_pin_cpu(0);
+    dg_set_rt(SCHED_FIFO, 30);
+
+    for (int i = 0; i < 500 && !S; i++) {
+        S = dg_shm(DG_SHM_SUP, sizeof *S, 0);
+        if (!S || !atomic_load(&S->ready)) {
+            S = NULL;
+            dg_sleep_ms(10);
+        }
+    }
+    A = dg_shm(DG_SHM_ACT, sizeof *A, 0);
+    if (!S || !A) {
+        fprintf(stderr, "supervisor or actuator not running\n");
+        return 3;
+    }
+
+    int all_ok = 1;
+    char *list = strdup(faults);
+    for (char *f = strtok(list, ","); f; f = strtok(NULL, ",")) {
+        if (!strcmp(f, "kill") || !strcmp(f, "hang")) run_stop_fault(f, trials, &all_ok);
+        else if (!strcmp(f, "late")) run_late(trials, &all_ok);
+        else if (!strcmp(f, "bad")) run_bad(trials, &all_ok);
+        else if (!strcmp(f, "hog")) run_hog(trials, &all_ok, ncpu);
+        else { fprintf(stderr, "unknown fault %s\n", f); return 2; }
+    }
+    printf(all_ok ? "TORTURE PASS\n" : "TORTURE FAIL\n");
+    return all_ok ? 0 : 1;
+}
