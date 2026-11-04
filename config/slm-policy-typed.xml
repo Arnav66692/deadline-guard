@@ -1,0 +1,10 @@
+<!-- Same as slm-policy.xml, with the policy running under its own security type. -->
+<SLM:system>
+  <SLM:component name="dg-policy">
+    <SLM:command>/tmp/dg/dg_policy</SLM:command>
+    <SLM:args>--pid-file /tmp/dg/policy.pid</SLM:args>
+    <SLM:type>dg_policy_t</SLM:type>
+    <SLM:repair backoff="1">restart</SLM:repair>
+    <SLM:stop stop="signal" timeout="3">SIGTERM</SLM:stop>
+  </SLM:component>
+</SLM:system>

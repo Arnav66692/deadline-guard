@@ -45,7 +45,7 @@ static pid_t spawn_prog(const char *prog, const char *const *args, const char *o
     snprintf(path, sizeof path, "%s/%s", g_bin, prog);
     const char *exe = path;
     if (on_type) {
-        exe = "/system/bin/on";
+        exe = "/proc/boot/on";
         argv[n++] = "on";
         argv[n++] = "-T";
         argv[n++] = on_type;
