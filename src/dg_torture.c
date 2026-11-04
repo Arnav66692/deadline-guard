@@ -265,7 +265,8 @@ static void run_late(long trials, int *all_ok) {
     uint64_t head = atomic_load(&S->head);
     const char *args[] = {"--late-every", "4", "--late-ms", "50", NULL};
     pid_t p = spawn_prog("dg_policy", args, g_on_policy);
-    while (s.trials < trials) {
+    uint64_t give_up = dg_now_ns() + (uint64_t)trials * S->period_ns * 12;
+    while (s.trials < trials && dg_now_ns() < give_up) {
         uint64_t h = atomic_load_explicit(&S->head, memory_order_acquire);
         for (; head < h; head++) {
             dg_event e = S->ev[head % DG_RING];
@@ -302,11 +303,12 @@ static void run_bad(long trials, int *all_ok) {
     uint64_t c0 = sup_counter(&S->clamped);
     const char *args[] = {"--bad-every", "3", NULL};
     pid_t p = spawn_prog("dg_policy", args, g_on_policy);
-    while ((long)(sup_counter(&S->clamped) - c0) < trials) dg_sleep_ms(5);
+    uint64_t give_up = dg_now_ns() + (uint64_t)trials * S->period_ns * 12;
+    while ((long)(sup_counter(&S->clamped) - c0) < trials && dg_now_ns() < give_up) dg_sleep_ms(5);
     reap(p);
     s.trials = trials;
-    s.passed = trials;
     s.extra = sup_counter(&S->clamped) - c0;
+    s.passed = (long)s.extra >= trials ? trials : (long)s.extra; /* Actions the guard did not clamp fail here. */
     finish(&s, &m, trials, all_ok);
 }
 
@@ -324,8 +326,10 @@ static void run_hog(long trials, int *all_ok, int ncpu) {
         const char *args[] = {"--hog", "--cpu", cpu, NULL};
         hogs[c] = spawn_prog("dg_policy", args, g_on_policy);
     }
+    /* Time-bound: a starved supervisor stops advancing frames, and that must end in a failure, not a hang. */
     uint64_t start = sup_counter(&S->current_frame);
-    while ((long)(sup_counter(&S->current_frame) - start) < trials) dg_sleep_ms(5);
+    uint64_t give_up = dg_now_ns() + (uint64_t)trials * S->period_ns * 3;
+    while ((long)(sup_counter(&S->current_frame) - start) < trials && dg_now_ns() < give_up) dg_sleep_ms(5);
     for (int c = 0; c < ncpu; c++) reap(hogs[c]);
     reap(p);
     s.trials = trials;

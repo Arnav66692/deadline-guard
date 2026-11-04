@@ -36,6 +36,7 @@ static int g_pending_scoid = -1;
 static uint32_t g_consecutive, g_stop_after = 3;
 static uint64_t g_guard_ns = 2000000; /* Two clock ticks. */
 static timer_t g_timer;
+static int g_prio;
 
 /* One-shot at the next frame's absolute boundary. A periodic timer keeps any phase error
    it picks up from a stall forever, this one starts clean every frame. */
@@ -116,6 +117,9 @@ static void on_tick(void) {
 }
 
 static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
+    /* QNX message passing makes a server inherit its client's priority. Without this the
+       supervisor would judge and forward the action at the AI's own low priority. */
+    pthread_setschedprio(pthread_self(), g_prio);
     /* The timer pulse lands up to one clock tick after the boundary. An action arriving
        in that gap is already past its deadline, so close the frame before judging it. */
     if (g_started && dg_now_ns() >= dg_deadline_ns(g_log->t0_ns, g_log->period_ns, g_frame)) on_tick();
@@ -186,6 +190,7 @@ int main(int argc, char **argv) {
     memset(g_log, 0, sizeof *g_log);
     dg_envelope_default(&g_env);
 
+    g_prio = prio;
     dg_pin_cpu(cpu);
     dg_set_rt(SCHED_FIFO, prio);
     if (mlockall(MCL_CURRENT | MCL_FUTURE) == -1) perror("mlockall (continuing)");

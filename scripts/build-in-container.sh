@@ -2,6 +2,7 @@
 # Runs inside the qnx-host container with the SDP on /root and this repo on /work.
 #   build-in-container.sh bins    compile the programs with qcc
 #   build-in-container.sh image   also build a QNX 8.0 x86_64 QEMU image with ssh and the QNX tools we use
+#   build-in-container.sh mutants compile the deliberately broken supervisors from tests/make_mutants.py
 #   build-in-container.sh gen     image in unrestricted learning mode, to record a security policy
 #   build-in-container.sh secure  image that enforces config/secpol.pol
 set -euo pipefail
@@ -15,6 +16,14 @@ for prog in dg_supervisor dg_actuator dg_policy dg_torture; do
 done
 file "$OUT/dg_supervisor"
 [ "$what" = bins ] && { echo "BINS OK"; exit 0; }
+if [ "$what" = mutants ]; then
+  for d in /work/build/mutants/*/; do
+    qcc $CFLAGS -Wno-unused -Wno-unused-parameter -Wno-unused-but-set-variable -o "$d/dg_supervisor" "$d/dg_supervisor.c" /work/src/dg_core.c
+  done
+  ls /work/build/mutants/*/dg_supervisor
+  echo "MUTANTS OK"
+  exit 0
+fi
 
 KEYS=/work/build/keys
 case "$what" in

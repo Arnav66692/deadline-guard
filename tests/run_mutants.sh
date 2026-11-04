@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Runs on the Mac with the plain image. Every broken guard below must make dg_torture FAIL.
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+Q="$ROOT/scripts/qnx.sh"
+KEY="$ROOT/build/keys/id_ed25519"
+SCP=(scp -i "$KEY" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+TRIALS=${TRIALS:-30}
+
+"$Q" start && "$Q" push
+"$Q" ssh 'mkdir -p /tmp/dg/mut'
+for m in no_clamp no_fallback forward_stale; do
+  "${SCP[@]}" "$ROOT/build/mutants/$m/dg_supervisor" "root@127.0.0.1:/tmp/dg/mut/$m"
+done
+
+caught=0; total=0
+run_case() { # name supervisor_cmd actuator_args fault
+  local name=$1 sup=$2 act=$3 fault=$4
+  total=$((total + 1))
+  "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale 2>/dev/null; sleep 1; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator $act >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup $sup >supervisor.log 2>&1 </dev/null & sleep 1"
+  local out rc
+  out=$("$Q" ssh "cd /tmp/dg; ./dg_torture --trials $TRIALS --fault $fault </dev/null 2>/dev/null; echo rc=\$?")
+  rc=$(echo "$out" | sed -n 's/^rc=//p')
+  echo "$out" | grep -E "^$fault " | cut -c1-120
+  # rc 3 means the guard never started, which tests nothing.
+  if [ "$rc" = 1 ]; then echo "  CAUGHT: $name"; caught=$((caught + 1)); else echo "  NOT CAUGHT: $name (rc=$rc)"; fi
+}
+
+run_case no_clamp "./mut/no_clamp" "" bad
+run_case no_fallback "./mut/no_fallback" "" kill
+run_case forward_stale "./mut/forward_stale" "" late
+# Not a code change: the real supervisor and actuator below the hog's priority, unpinned.
+run_case low_priority "./dg_supervisor -P 5 -c -1" "-P 5 -c -1" hog
+# The real guard, same stages, as the control. Must pass.
+"$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale 2>/dev/null; sleep 1; true"
+"$Q" guard
+ctrl=$("$Q" ssh "cd /tmp/dg; ./dg_torture --trials $TRIALS --fault bad,kill,late,hog </dev/null 2>/dev/null; echo rc=\$?")
+echo "$ctrl" | grep -vE '^late:' | cut -c1-120
+echo "caught $caught of $total broken guards"
+"$Q" stop
+[ "$caught" = "$total" ] && echo "$ctrl" | grep -q '^rc=0$' && echo "MUTATION CHECK PASS" || echo "MUTATION CHECK FAIL"

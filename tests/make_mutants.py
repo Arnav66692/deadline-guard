@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Writes deliberately broken supervisors to build/mutants/. The torture runner must fail each one."""
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SRC = (ROOT / "src/dg_supervisor.c").read_text()
+
+MUTANTS = {
+    # Bad actions go straight through to the actuator. Expect: bad stage fails on envelope.
+    "no_clamp": ("if (dg_envelope_apply(&g_env, &g_last, &m->pose, &out) > 0) {",
+                 "out = m->pose;\n        if (0) {"),
+    # A missed frame gets no command at all. Expect: kill stage fails on no_fallback and missing.
+    "no_fallback": ("    dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);\n",
+                    "    return;\n    dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);\n"),
+    # A late action is forwarded instead of discarded. Expect: late stage fails on duplicate or late.
+    "forward_stale": ("    case DG_STALE:\n        atomic_fetch_add(&g_log->stale, 1);\n",
+                      "    case DG_STALE:\n        command(m->frame, DG_CMD_AI, &g_last);\n"
+                      "        atomic_fetch_add(&g_log->stale, 1);\n"),
+}
+
+for name, (old, new) in MUTANTS.items():
+    assert SRC.count(old) == 1, name
+    out = ROOT / "build/mutants" / name
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "dg_supervisor.c").write_text(SRC.replace(old, new))
+    print(name)

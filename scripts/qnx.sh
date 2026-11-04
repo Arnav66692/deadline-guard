@@ -12,7 +12,7 @@ SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null 
 vm_ssh() { ssh "${SSH_OPTS[@]}" -p "$PORT" root@127.0.0.1 "$@"; }
 
 case "${1:-}" in
-  bins|image|gen|secure)
+  bins|image|gen|secure|mutants)
     docker run --rm --platform linux/amd64 -v qnx-home:/root -v "$ROOT":/work qnx-host bash /work/scripts/build-in-container.sh "$1" ;;
   start)
     "$0" stop >/dev/null 2>&1
