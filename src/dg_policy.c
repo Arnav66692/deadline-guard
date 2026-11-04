@@ -120,5 +120,6 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (r.status == DG_ST_OK) accepted++;
+        else if (r.status == DG_ST_REJECTED) dg_sleep_ms(1); /* Don't spin until the next frame. */
     }
 }

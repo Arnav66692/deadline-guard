@@ -1,7 +1,7 @@
 /*
  * dg_supervisor: the only process allowed to command the actuator.
  *
- * A periodic timer pulse marks every frame boundary, so a missing AI action is
+ * A timer pulse marks every frame boundary, so a missing AI action is
  * noticed because the timer fired, not because anything polled. The policy
  * stays reply-blocked between frames and is released at the next tick with the
  * frame number it must answer, which is how a late answer is recognised as stale.
@@ -34,6 +34,19 @@ static int g_client_scoid = -1; /* The connection that sent a clean hello. */
 static rcvid_t g_pending_rcvid = -1;
 static int g_pending_scoid = -1;
 static uint32_t g_consecutive, g_stop_after = 3;
+static uint64_t g_guard_ns = 2000000; /* Two clock ticks. */
+static timer_t g_timer;
+
+/* One-shot at the next frame's absolute boundary. A periodic timer keeps any phase error
+   it picks up from a stall forever, this one starts clean every frame. */
+static void arm_next(uint64_t frame) {
+    uint64_t next = g_log->t0_ns + (frame + 1) * g_log->period_ns;
+    struct itimerspec its = {.it_value = {(time_t)(next / 1000000000ull), (long)(next % 1000000000ull)}};
+    if (timer_settime(g_timer, TIMER_ABSTIME, &its, NULL) == -1) {
+        perror("timer_settime");
+        exit(1);
+    }
+}
 
 static void log_event(uint32_t type, uint32_t kind, uint64_t frame, uint64_t deadline, uint64_t done) {
     uint64_t h = atomic_load_explicit(&g_log->head, memory_order_relaxed);
@@ -77,10 +90,15 @@ static void on_tick(void) {
     uint64_t k = dg_period_index(g_log->t0_ns, g_log->period_ns, now);
     uint64_t lag = now - (g_log->t0_ns + k * g_log->period_ns);
     if (lag > atomic_load(&g_log->worst_tick_lag_ns)) atomic_store(&g_log->worst_tick_lag_ns, lag);
+    if (lag > 5000000ull) atomic_fetch_add(&g_log->ticks_late_5ms, 1);
+    if (g_started && k > g_frame + 1) atomic_fetch_add(&g_log->frames_skipped, k - g_frame - 1);
     if (!g_started) {
         g_started = 1;
     } else {
-        if (k <= g_frame) return;
+        if (k <= g_frame) {
+            arm_next(g_frame);
+            return;
+        }
         /* Normally one frame. More means the supervisor itself overran, and each
            extra fallback is then logged late and counted against us. */
         for (uint64_t f = g_frame; f < k; f++) {
@@ -90,6 +108,7 @@ static void on_tick(void) {
     g_frame = k;
     g_served = 0;
     atomic_store(&g_log->current_frame, k);
+    arm_next(k);
     if (g_pending_rcvid != -1) {
         reply_frame(g_pending_rcvid, k, DG_ST_OK);
         g_pending_rcvid = -1;
@@ -102,6 +121,13 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
     if (g_started && dg_now_ns() >= dg_deadline_ns(g_log->t0_ns, g_log->period_ns, g_frame)) on_tick();
     switch (dg_classify(scoid == g_client_scoid, g_frame, m->frame, g_served)) {
     case DG_ACCEPT: {
+        if (!dg_action_in_time(g_log->t0_ns, g_log->period_ns, g_frame, g_guard_ns, dg_now_ns())) {
+            /* Too close to the deadline to promise it arrives in time. The frame stays
+               unserved, so the tick issues a fallback. */
+            atomic_fetch_add(&g_log->guard_rejected, 1);
+            reply_frame(rcvid, g_frame, DG_ST_REJECTED);
+            return;
+        }
         dg_pose out;
         if (dg_envelope_apply(&g_env, &g_last, &m->pose, &out) > 0) {
             atomic_fetch_add(&g_log->clamped, 1);
@@ -141,14 +167,15 @@ static int parse_int(const char *s) {
 int main(int argc, char **argv) {
     long period_ms = 33;
     int prio = 100, cpu = 1, opt;
-    while ((opt = getopt(argc, argv, "p:P:c:s:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:P:c:s:g:")) != -1) {
         switch (opt) {
         case 'p': period_ms = parse_int(optarg); break;
         case 'P': prio = parse_int(optarg); break;
         case 'c': cpu = parse_int(optarg); break;
         case 's': g_stop_after = (uint32_t)parse_int(optarg); break;
+        case 'g': g_guard_ns = (uint64_t)parse_int(optarg) * 1000000ull; break;
         default:
-            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after]\n");
+            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms]\n");
             return 2;
         }
     }
@@ -176,18 +203,14 @@ int main(int argc, char **argv) {
     if (coid == -1) { perror("ConnectAttach"); return 1; }
     struct sigevent ev;
     SIGEV_PULSE_INIT(&ev, coid, prio, DG_PULSE_TICK, 0);
-    timer_t timer;
-    if (timer_create(CLOCK_MONOTONIC, &ev, &timer) == -1) { perror("timer_create"); return 1; }
+    if (timer_create(CLOCK_MONOTONIC, &ev, &g_timer) == -1) { perror("timer_create"); return 1; }
 
     uint64_t period_ns = (uint64_t)period_ms * 1000000ull;
     uint64_t t0 = dg_now_ns() + 100000000ull;
     g_log->period_ns = period_ns;
     g_log->t0_ns = t0;
-    struct itimerspec its = {
-        .it_value = {(time_t)(t0 / 1000000000ull), (long)(t0 % 1000000000ull)},
-        .it_interval = {(time_t)(period_ns / 1000000000ull), (long)(period_ns % 1000000000ull)},
-    };
-    if (timer_settime(timer, TIMER_ABSTIME, &its, NULL) == -1) { perror("timer_settime"); return 1; }
+    struct itimerspec its = {.it_value = {(time_t)(t0 / 1000000000ull), (long)(t0 % 1000000000ull)}};
+    if (timer_settime(g_timer, TIMER_ABSTIME, &its, NULL) == -1) { perror("timer_settime"); return 1; }
     atomic_store(&g_log->ready, 1);
 
     for (;;) {

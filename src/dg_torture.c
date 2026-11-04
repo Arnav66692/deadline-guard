@@ -375,6 +375,61 @@ static void run_slm(long trials, int *all_ok) {
     finish(&s, &m, trials, all_ok);
 }
 
+/* One block of the A/B test. See p1/AB-TEST-PREREG.md for the rules. */
+static void ab_block(FILE *csv, int cycle, char type, long seconds) {
+    pid_t steady = -1;
+    if (type == 'C') {
+        uint64_t base = sup_counter(&S->ai_cmds);
+        steady = spawn_prog("dg_policy", NULL, NULL);
+        wait_ai(base, 5, 5000);
+    }
+    stage s;
+    marks m;
+    begin(&s, &m, "ab");
+    uint64_t late5 = sup_counter(&S->ticks_late_5ms), skipped = sup_counter(&S->frames_skipped);
+    uint64_t lag_frames = sup_counter(&S->current_frame);
+    uint64_t end = dg_now_ns() + (uint64_t)seconds * 1000000000ull;
+    long spawns = 0;
+    while (dg_now_ns() < end) {
+        if (type == 'B') {
+            uint64_t base = sup_counter(&S->ai_cmds);
+            pid_t p = spawn_prog("dg_policy", NULL, NULL);
+            spawns++;
+            wait_ai(base, 5, 2000);
+            kill(p, SIGKILL);
+            reap(p);
+        } else {
+            dg_sleep_ms(50);
+        }
+    }
+    uint64_t frames = sup_counter(&S->current_frame) - lag_frames;
+    uint64_t d_late5 = sup_counter(&S->ticks_late_5ms) - late5;
+    uint64_t d_skipped = sup_counter(&S->frames_skipped) - skipped;
+    s.frame_to = sup_counter(&S->current_frame) - 2;
+    while (sup_counter(&S->current_frame) < s.frame_to + 3) dg_sleep_ms(2);
+    coverage(&s, m.act_from);
+    fprintf(csv, "%d,%c,%llu,%llu,%llu,%.5f,%ld,%ld,%ld\n", cycle, type, (unsigned long long)frames,
+            (unsigned long long)d_late5, (unsigned long long)d_skipped,
+            frames ? (double)(d_late5 + d_skipped) / (double)frames : 0.0, s.cov_late, s.cov_missing, spawns);
+    fflush(csv);
+    if (steady != -1) reap(steady);
+    dg_sleep_ms(500);
+}
+
+static void run_ab(long cycles, long seconds) {
+    char path[256];
+    snprintf(path, sizeof path, "%s/ab.csv", g_out);
+    FILE *csv = fopen(path, "w");
+    if (!csv) { perror(path); exit(3); }
+    fprintf(csv, "cycle,type,frames,ticks_late_5ms,frames_skipped,stall_rate,actuator_late,actuator_missing,spawns\n");
+    static const char orders[3][4] = {"ACB", "CBA", "BAC"};
+    for (int c = 0; c < cycles; c++) {
+        for (int b = 0; b < 3; b++) ab_block(csv, c, orders[c % 3][b], seconds);
+    }
+    fclose(csv);
+    printf("AB DONE\n");
+}
+
 int main(int argc, char **argv) {
     long trials = 1000;
     const char *faults = "kill,hang,late,hog,bad";
@@ -424,6 +479,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "bad")) run_bad(trials, &all_ok);
         else if (!strcmp(f, "hog")) run_hog(trials, &all_ok, ncpu);
         else if (!strcmp(f, "slm")) run_slm(trials, &all_ok);
+        else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }
     }
     printf(all_ok ? "TORTURE PASS\n" : "TORTURE FAIL\n");

@@ -32,6 +32,11 @@ int main(void) {
     CHECK(dg_deadline_ns(1000, 33, 0) == 1033);
     CHECK(dg_fallback_limit_ns(1000, 33, 0) == 1066);
 
+    CHECK(dg_action_in_time(1000, 33, 0, 2, 1030));
+    CHECK(!dg_action_in_time(1000, 33, 0, 2, 1031));
+    CHECK(!dg_action_in_time(1000, 33, 0, 2, 1033));
+    CHECK(dg_action_in_time(1000, 33, 1, 2, 1033));
+
     CHECK(dg_fallback_kind(0, 3) == DG_CMD_HOLD);
     CHECK(dg_fallback_kind(2, 3) == DG_CMD_HOLD);
     CHECK(dg_fallback_kind(3, 3) == DG_CMD_STOP);

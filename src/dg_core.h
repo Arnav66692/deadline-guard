@@ -44,6 +44,10 @@ uint64_t dg_deadline_ns(uint64_t t0_ns, uint64_t period_ns, uint64_t frame);
 /* A fallback for frame k must be done before this time: one more control period. */
 uint64_t dg_fallback_limit_ns(uint64_t t0_ns, uint64_t period_ns, uint64_t frame);
 
+/* True if an action handled at now_ns can still reach the actuator before the frame's deadline,
+   leaving guard_ns for the write itself. */
+int dg_action_in_time(uint64_t t0_ns, uint64_t period_ns, uint64_t frame, uint64_t guard_ns, uint64_t now_ns);
+
 /* Hold for the first stop_after consecutive fallbacks, then stop. */
 dg_cmd_kind dg_fallback_kind(uint32_t consecutive, uint32_t stop_after);
 

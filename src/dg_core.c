@@ -47,6 +47,10 @@ uint64_t dg_fallback_limit_ns(uint64_t t0_ns, uint64_t period_ns, uint64_t frame
     return t0_ns + (frame + 2) * period_ns;
 }
 
+int dg_action_in_time(uint64_t t0_ns, uint64_t period_ns, uint64_t frame, uint64_t guard_ns, uint64_t now_ns) {
+    return now_ns + guard_ns < dg_deadline_ns(t0_ns, period_ns, frame);
+}
+
 dg_cmd_kind dg_fallback_kind(uint32_t consecutive, uint32_t stop_after) {
     return consecutive < stop_after ? DG_CMD_HOLD : DG_CMD_STOP;
 }

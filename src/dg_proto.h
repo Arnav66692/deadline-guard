@@ -63,6 +63,9 @@ typedef struct {
     atomic_uint_fast64_t rejected_no_hello;
     atomic_uint_fast64_t rejected_other;
     atomic_uint_fast64_t worst_tick_lag_ns; /* how late the timer pulse was handled */
+    atomic_uint_fast64_t guard_rejected;    /* action too close to the deadline to forward safely */
+    atomic_uint_fast64_t ticks_late_5ms;    /* timer pulses handled more than 5 ms late */
+    atomic_uint_fast64_t frames_skipped;    /* whole frames that passed between two ticks */
     atomic_uint_fast64_t ready;
     uint64_t t0_ns;
     uint64_t period_ns;
