@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs on the Mac. Drives the Docker build and the QEMU guest.
-#   qnx.sh bins | image | start | stop | ssh <cmd> | push | guard | fetch
+#   IMG=vm|vm-gen|vm-sec qnx.sh ...
+#   qnx.sh bins | image | gen | secure | start | stop | ssh <cmd> | push | guard | fetch
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-VM=$ROOT/build/vm/output
+VM=$ROOT/build/${IMG:-vm}/output
 KEY=$ROOT/build/keys/id_ed25519
 PORT=2222
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5
@@ -11,7 +12,7 @@ SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null 
 vm_ssh() { ssh "${SSH_OPTS[@]}" -p "$PORT" root@127.0.0.1 "$@"; }
 
 case "${1:-}" in
-  bins|image)
+  bins|image|gen|secure)
     docker run --rm --platform linux/amd64 -v qnx-home:/root -v "$ROOT":/work qnx-host bash /work/scripts/build-in-container.sh "$1" ;;
   start)
     "$0" stop >/dev/null 2>&1

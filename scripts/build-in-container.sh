@@ -2,6 +2,8 @@
 # Runs inside the qnx-host container with the SDP on /root and this repo on /work.
 #   build-in-container.sh bins    compile the programs with qcc
 #   build-in-container.sh image   also build a QNX 8.0 x86_64 QEMU image with ssh and the QNX tools we use
+#   build-in-container.sh gen     image in unrestricted learning mode, to record a security policy
+#   build-in-container.sh secure  image that enforces config/secpol.pol
 set -euo pipefail
 source "$HOME/qnx800/qnxsdp-env.sh" >/dev/null
 what=${1:-bins}
@@ -12,10 +14,14 @@ for prog in dg_supervisor dg_actuator dg_policy dg_torture; do
   qcc $CFLAGS -o "$OUT/$prog" "/work/src/$prog.c" /work/src/dg_core.c
 done
 file "$OUT/dg_supervisor"
-[ "$what" = image ] || { echo "BINS OK"; exit 0; }
+[ "$what" = bins ] && { echo "BINS OK"; exit 0; }
 
 KEYS=/work/build/keys
-VM=/work/build/vm
+case "$what" in
+  gen) VM=/work/build/vm-gen; SECPOL=(--secpol=open) ;;
+  secure) VM=/work/build/vm-sec; SECPOL=(--secpol=secure --policy=/work/config/secpol.pol) ;;
+  *) VM=/work/build/vm; SECPOL=() ;;
+esac
 mkdir -p "$KEYS" "$VM/local/snippets"
 [ -f "$KEYS/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -f "$KEYS/id_ed25519"
 cd "$VM"
@@ -33,5 +39,5 @@ cat > local/snippets/post_start.custom <<'SH'
 ln -sfP /system/bin/sshd-auth /usr/libexec/sshd-auth
 /system/bin/sshd -f /system/etc/ssh/sshd_config && echo "dg: sshd restarted"
 SH
-mkqnximage --type=qemu --arch=x86_64 --noprompt --hostname=dg --ssh-ident="$KEYS/id_ed25519.pub" --sshd-pregen=yes --build
+mkqnximage --type=qemu --arch=x86_64 --noprompt --hostname=dg --ssh-ident="$KEYS/id_ed25519.pub" --sshd-pregen=yes "${SECPOL[@]}" --build
 echo "IMAGE OK"
