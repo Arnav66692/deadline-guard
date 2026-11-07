@@ -55,7 +55,7 @@ scripts/qnx.sh fetch run1
 
 ## Operator console
 
-`scripts/demo.sh --secure` boots the enforced image, starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. Buttons kill, freeze, delay or corrupt the AI, hog both CPUs, try the bypass, and kill or restart the supervisor.
+`scripts/demo.sh --secure` boots the enforced image, sets the actuator watchdog to 150 ms for QEMU (see Limits), starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. Buttons kill, freeze, delay or corrupt the AI, hog both CPUs, try the bypass, and kill or restart the supervisor.
 
 The console reads `dg_status`, which maps the shared logs read-only and prints one JSON line every 50 ms. The server (`console/server.py`) is Python standard library only.
 
@@ -78,7 +78,7 @@ cc -std=c11 -Isrc tests/test_core.c src/dg_core.c -o /tmp/dg_test_core && /tmp/d
 - A fault is only visible at a frame deadline, so the time from the fault itself to the fallback can be up to about three frames, not one.
 - The envelope is hard-coded in `src/dg_core.c`.
 - If the actuator process itself dies, nothing here stops the motors. Real hardware needs its own fail-safe for that.
-- In QEMU the emulated CPU sometimes stalls for longer than the 70 ms watchdog when the host is busy, and the actuator then stops on its own even though the supervisor is fine. That errs toward stopping. On hardware the watchdog should be set from the supervisor's measured worst case.
+- In QEMU the emulated CPU sometimes stalls for longer than the 70 ms watchdog when the host is busy, and the actuator then stops on its own even though the supervisor is fine. That errs toward stopping. So the QEMU demo (`scripts/demo.sh`) runs the watchdog at 150 ms, while the tests keep 70 ms. Override with `DG_WD_MS`. On hardware the watchdog should be set from the supervisor's measured worst case.
 
 ## License
 

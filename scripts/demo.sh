@@ -6,6 +6,9 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 Q="$ROOT/scripts/qnx.sh"
 SECURE=${1:-}
+# QEMU's emulated CPU sometimes stalls past 70 ms when the Mac is busy, which trips the actuator
+# watchdog with nothing actually wrong. The demo uses 150 ms. Tests keep 70 ms. See README.
+export DG_WD_MS=${DG_WD_MS:-150}
 
 if [ "$SECURE" = --secure ]; then
   export IMG=vm-sec
