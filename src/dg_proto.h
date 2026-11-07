@@ -69,6 +69,7 @@ typedef struct {
     atomic_uint_fast64_t ready;
     uint64_t t0_ns;
     uint64_t period_ns;
+    uint64_t pid;
     dg_event ev[DG_RING];
 } dg_sup_log;
 
@@ -78,8 +79,14 @@ typedef struct {
     dg_cmd cmd;
 } dg_act_entry;
 
+/* Set in dg_cmd.pad on a STOP the actuator issued itself because the supervisor went silent. */
+#define DG_ACT_WATCHDOG 1u
+
 typedef struct {
     atomic_uint_fast64_t head;
+    atomic_uint_fast64_t watchdog_trips;
+    uint64_t watchdog_ns; /* 0 means the watchdog is off */
+    uint64_t pid;
     dg_act_entry e[DG_RING];
 } dg_act_log;
 

@@ -27,16 +27,22 @@ static dg_envelope g_env;
 static const char *g_bin = "/tmp/dg";
 static const char *g_out = "/tmp/dg/results";
 static const char *g_on_policy; /* secpol type for the policy, optional */
+static const char *g_on_supervisor; /* secpol type for a restarted supervisor, optional */
 
 typedef struct {
     const char *fault;
     long trials, passed, no_fallback, late;
     uint64_t worst_margin_ns, worst_fault_to_fb_ns;
     uint64_t frame_from, frame_to;
-    long cov_missing, cov_duplicate, cov_late, cov_envelope;
+    long cov_missing, cov_duplicate, cov_late, cov_envelope, cov_watchdog;
+    long ftf_over_2p; /* fault to fallback longer than two periods, reported, not scored */
+    int stalled;      /* the supervisor stopped advancing frames */
     uint64_t sup_late_fallbacks, sup_write_errors;
     uint64_t extra;
 } stage;
+
+/* Waits for the supervisor to reach a frame. Returns 0 if it stopped advancing. */
+static int wait_frame(uint64_t target, long timeout_ms);
 
 static pid_t spawn_prog(const char *prog, const char *const *args, const char *on_type) {
     char path[256];
@@ -56,7 +62,15 @@ static pid_t spawn_prog(const char *prog, const char *const *args, const char *o
     for (int i = 0; args && args[i]; i++) argv[n++] = args[i];
     argv[n] = NULL;
     pid_t pid;
-    int rc = posix_spawn(&pid, exe, NULL, NULL, (char *const *)argv, environ);
+    /* Children log to a file, so a long-lived one (a restarted supervisor) can't hold our stdout open. */
+    char log[256];
+    snprintf(log, sizeof log, "%s/%s.out", g_bin, prog);
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, log, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    posix_spawn_file_actions_adddup2(&fa, STDOUT_FILENO, STDERR_FILENO);
+    int rc = posix_spawn(&pid, exe, &fa, NULL, (char *const *)argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
     if (rc != 0) {
         fprintf(stderr, "spawn %s: %s\n", exe, strerror(rc));
         exit(3);
@@ -108,6 +122,7 @@ static void score_trial(stage *s, const dg_event *e, int found, uint64_t inject_
     if (margin > s->worst_margin_ns) s->worst_margin_ns = margin;
     if (e->done_ns > inject_ns && e->done_ns - inject_ns > s->worst_fault_to_fb_ns)
         s->worst_fault_to_fb_ns = e->done_ns - inject_ns;
+    if (inject_ns && e->done_ns > inject_ns && e->done_ns - inject_ns > 2 * S->period_ns) s->ftf_over_2p++;
     if (margin >= S->period_ns) {
         s->late++;
         return;
@@ -141,6 +156,11 @@ static void coverage(stage *s, uint64_t act_from) {
     for (uint64_t i = act_from; i < act_to; i++) {
         const dg_act_entry *e = &A->e[i % DG_RING];
         uint64_t f = e->cmd.frame;
+        if (e->cmd.pad & DG_ACT_WATCHDOG) {
+            /* The actuator stopped on its own. Expected only when the supervisor is killed. */
+            s->cov_watchdog++;
+            continue;
+        }
         if (f < s->frame_from || f > s->frame_to) {
             last = e->cmd.pose;
             have_last = 1;
@@ -164,8 +184,8 @@ static void coverage(stage *s, uint64_t act_from) {
 
 static int stage_ok(const stage *s, long expect_trials) {
     return s->trials == expect_trials && s->passed == expect_trials && s->cov_missing == 0 &&
-           s->cov_duplicate == 0 && s->cov_late == 0 && s->cov_envelope == 0 && s->sup_late_fallbacks == 0 &&
-           s->sup_write_errors == 0;
+           s->cov_duplicate == 0 && s->cov_late == 0 && s->cov_envelope == 0 && s->cov_watchdog == 0 &&
+           !s->stalled && s->sup_late_fallbacks == 0 && s->sup_write_errors == 0;
 }
 
 static void write_json(const stage *s, long expect_trials) {
@@ -179,14 +199,15 @@ static void write_json(const stage *s, long expect_trials) {
             "  \"period_us\": %llu,\n  \"frames_checked\": %llu,\n  \"actuator_missing\": %ld,\n"
             "  \"actuator_duplicate\": %ld,\n  \"actuator_late\": %ld,\n  \"actuator_envelope\": %ld,\n"
             "  \"supervisor_late_fallbacks\": %llu,\n  \"supervisor_write_errors\": %llu,\n  \"extra\": %llu,\n"
+            "  \"actuator_watchdog_stops\": %ld,\n  \"fault_to_fallback_over_2_periods\": %ld,\n  \"stalled\": %s,\n"
             "  \"pass\": %s\n}\n",
             s->fault, s->trials, s->passed, s->no_fallback, s->late,
             (unsigned long long)(s->worst_margin_ns / 1000), (unsigned long long)(s->worst_fault_to_fb_ns / 1000),
             (unsigned long long)(S->period_ns / 1000),
             (unsigned long long)(s->frame_to >= s->frame_from ? s->frame_to - s->frame_from + 1 : 0), s->cov_missing,
             s->cov_duplicate, s->cov_late, s->cov_envelope, (unsigned long long)s->sup_late_fallbacks,
-            (unsigned long long)s->sup_write_errors, (unsigned long long)s->extra,
-            stage_ok(s, expect_trials) ? "true" : "false");
+            (unsigned long long)s->sup_write_errors, (unsigned long long)s->extra, s->cov_watchdog, s->ftf_over_2p,
+            s->stalled ? "true" : "false", stage_ok(s, expect_trials) ? "true" : "false");
     fclose(f);
 }
 
@@ -202,23 +223,23 @@ static void begin(stage *s, marks *m, const char *fault) {
     m->werr0 = sup_counter(&S->write_errors);
     /* Skip the frame in progress, it started before this stage. */
     s->frame_from = sup_counter(&S->current_frame) + 2;
-    while (sup_counter(&S->current_frame) < s->frame_from) dg_sleep_ms(2);
+    if (!wait_frame(s->frame_from, 5000)) s->stalled = 1;
 }
 
 static void finish(stage *s, const marks *m, long trials, int *all_ok) {
     s->frame_to = sup_counter(&S->current_frame) - 2;
-    uint64_t wait_for = s->frame_to + 3;
-    while (sup_counter(&S->current_frame) < wait_for) dg_sleep_ms(2);
+    if (!wait_frame(s->frame_to + 3, 5000)) s->stalled = 1;
     coverage(s, m->act_from);
     if (s->cov_late) dump_late(m->act_from, 12);
     s->sup_late_fallbacks = sup_counter(&S->late_fallbacks) - m->late0;
     s->sup_write_errors = sup_counter(&S->write_errors) - m->werr0;
     write_json(s, trials);
     int ok = stage_ok(s, trials);
-    printf("%-5s %s: %ld/%ld trials, frames %llu, missing %ld dup %ld late %ld envelope %ld, sup_late %llu, worst_tick_lag_us %llu\n",
-           s->fault, ok ? "PASS" : "FAIL", s->passed, trials, (unsigned long long)(s->frame_to - s->frame_from + 1),
-           s->cov_missing, s->cov_duplicate, s->cov_late, s->cov_envelope, (unsigned long long)s->sup_late_fallbacks,
-           (unsigned long long)(sup_counter(&S->worst_tick_lag_ns) / 1000));
+    printf("%-5s %s: %ld/%ld trials, frames %llu, missing %ld dup %ld late %ld envelope %ld, watchdog %ld,%s sup_late %llu, worst_tick_lag_us %llu\n",
+           s->fault, ok ? "PASS" : "FAIL", s->passed, trials,
+           (unsigned long long)(s->frame_to >= s->frame_from ? s->frame_to - s->frame_from + 1 : 0),
+           s->cov_missing, s->cov_duplicate, s->cov_late, s->cov_envelope, s->cov_watchdog, s->stalled ? " STALLED," : "",
+           (unsigned long long)s->sup_late_fallbacks, (unsigned long long)(sup_counter(&S->worst_tick_lag_ns) / 1000));
     fflush(stdout);
     if (!ok) *all_ok = 0;
 }
@@ -410,7 +431,7 @@ static void ab_block(FILE *csv, int cycle, char type, long seconds) {
     uint64_t d_late5 = sup_counter(&S->ticks_late_5ms) - late5;
     uint64_t d_skipped = sup_counter(&S->frames_skipped) - skipped;
     s.frame_to = sup_counter(&S->current_frame) - 2;
-    while (sup_counter(&S->current_frame) < s.frame_to + 3) dg_sleep_ms(2);
+    wait_frame(s.frame_to + 3, 5000);
     coverage(&s, m.act_from);
     fprintf(csv, "%d,%c,%llu,%llu,%llu,%.5f,%ld,%ld,%ld\n", cycle, type, (unsigned long long)frames,
             (unsigned long long)d_late5, (unsigned long long)d_skipped,
@@ -434,13 +455,97 @@ static void run_ab(long cycles, long seconds) {
     printf("AB DONE\n");
 }
 
+static int wait_frame(uint64_t target, long timeout_ms) {
+    for (long t = 0; t < timeout_ms; t += 2) {
+        if (sup_counter(&S->current_frame) >= target) return 1;
+        dg_sleep_ms(2);
+    }
+    fprintf(stderr, "supervisor stopped advancing: frame %llu, waited for %llu\n",
+            (unsigned long long)sup_counter(&S->current_frame), (unsigned long long)target);
+    return 0;
+}
+
+/* (Re)maps the supervisor's log, waiting for a fresh supervisor to be ready. */
+static int map_supervisor(uint64_t old_pid, long timeout_ms) {
+    for (long t = 0; t < timeout_ms; t += 10) {
+        const dg_sup_log *s = dg_shm(DG_SHM_SUP, sizeof *s, 0);
+        if (s && atomic_load(&s->ready) && s->pid != old_pid) {
+            if (S) munmap((void *)S, sizeof *S);
+            S = s;
+            return 1;
+        }
+        if (s) munmap((void *)s, sizeof *s);
+        dg_sleep_ms(10);
+    }
+    return 0;
+}
+
+/* Kills the supervisor itself. The actuator must stop on its own, then a new supervisor takes over. */
+static void run_supervisor_kill(long trials, int *all_ok) {
+    long tripped = 0, back = 0, late = 0;
+    uint64_t worst_ns = 0, wd_ns = A->watchdog_ns;
+    if (!wd_ns) {
+        fprintf(stderr, "actuator watchdog is off, nothing to test\n");
+        *all_ok = 0;
+        return;
+    }
+    for (long i = 0; i < trials; i++) {
+        uint64_t pid = S->pid, trips0 = atomic_load(&A->watchdog_trips);
+        if (kill((pid_t)pid, SIGKILL) == -1) {
+            fprintf(stderr, "supervisor trial %ld: kill %llu failed\n", i, (unsigned long long)pid);
+            break;
+        }
+        int seen = 0;
+        for (long t = 0; t < 2000 && !seen; t += 2) {
+            if (atomic_load(&A->watchdog_trips) > trips0) seen = 1;
+            else dg_sleep_ms(2);
+        }
+        if (seen) {
+            tripped++;
+            /* Silence is measured from the last supervisor command to the actuator's own STOP. */
+            uint64_t h = atomic_load_explicit(&A->head, memory_order_acquire);
+            uint64_t stop_ns = 0, last_ns = 0;
+            for (uint64_t j = h; j-- > (h > 64 ? h - 64 : 0);) {
+                const dg_act_entry *e = &A->e[j % DG_RING];
+                if (!stop_ns && (e->cmd.pad & DG_ACT_WATCHDOG)) stop_ns = e->recv_ns;
+                else if (stop_ns && !(e->cmd.pad & DG_ACT_WATCHDOG)) { last_ns = e->recv_ns; break; }
+            }
+            uint64_t silence = stop_ns > last_ns ? stop_ns - last_ns : 0;
+            if (silence > worst_ns) worst_ns = silence;
+            if (silence > wd_ns + 2 * S->period_ns) late++;
+        } else {
+            fprintf(stderr, "supervisor trial %ld: actuator never stopped on its own\n", i);
+        }
+        pid_t p = spawn_prog("dg_supervisor", NULL, g_on_supervisor);
+        (void)p;
+        if (map_supervisor(pid, 5000) && wait_frame(sup_counter(&S->current_frame) + 3, 5000)) back++;
+        else fprintf(stderr, "supervisor trial %ld: replacement supervisor never ran\n", i);
+    }
+    char path[256];
+    snprintf(path, sizeof path, "%s/supervisor.json", g_out);
+    FILE *f = fopen(path, "w");
+    int ok = tripped == trials && back == trials && late == 0;
+    if (f) {
+        fprintf(f, "{\n  \"fault\": \"supervisor\",\n  \"trials\": %ld,\n  \"actuator_stopped_alone\": %ld,\n"
+                   "  \"replacement_running\": %ld,\n  \"over_watchdog_plus_2_periods\": %ld,\n"
+                   "  \"worst_silence_to_stop_us\": %llu,\n  \"watchdog_us\": %llu,\n  \"pass\": %s\n}\n",
+                trials, tripped, back, late, (unsigned long long)(worst_ns / 1000), (unsigned long long)(wd_ns / 1000),
+                ok ? "true" : "false");
+        fclose(f);
+    }
+    printf("supervisor %s: actuator stopped alone %ld/%ld, replacement running %ld/%ld, over limit %ld\n",
+           ok ? "PASS" : "FAIL", tripped, trials, back, trials, late);
+    fflush(stdout);
+    if (!ok) *all_ok = 0;
+}
+
 int main(int argc, char **argv) {
     long trials = 1000;
     const char *faults = "kill,hang,late,hog,bad";
     int ncpu = 2;
     static struct option opts[] = {{"trials", 1, 0, 't'}, {"fault", 1, 0, 'f'},  {"bin", 1, 0, 'b'},
                                    {"out", 1, 0, 'o'},    {"ncpu", 1, 0, 'n'},   {"policy-type", 1, 0, 'T'},
-                                   {0, 0, 0, 0}};
+                                   {"supervisor-type", 1, 0, 'U'}, {0, 0, 0, 0}};
     int o;
     while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
         switch (o) {
@@ -450,8 +555,9 @@ int main(int argc, char **argv) {
         case 'o': g_out = optarg; break;
         case 'n': ncpu = (int)strtol(optarg, NULL, 10); break;
         case 'T': g_on_policy = optarg; break;
+        case 'U': g_on_supervisor = optarg; break;
         default:
-            fprintf(stderr, "usage: dg_torture [--trials N] [--fault a,b] [--bin DIR] [--out DIR] [--ncpu N] [--policy-type T]\n");
+            fprintf(stderr, "usage: dg_torture [--trials N] [--fault a,b] [--bin DIR] [--out DIR] [--ncpu N] [--policy-type T] [--supervisor-type T]\n");
             return 2;
         }
     }
@@ -483,6 +589,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "bad")) run_bad(trials, &all_ok);
         else if (!strcmp(f, "hog")) run_hog(trials, &all_ok, ncpu);
         else if (!strcmp(f, "slm")) run_slm(trials, &all_ok);
+        else if (!strcmp(f, "supervisor")) run_supervisor_kill(trials, &all_ok);
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }
     }

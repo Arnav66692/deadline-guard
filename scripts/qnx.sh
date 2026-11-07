@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs on the Mac. Drives the Docker build and the QEMU guest.
 #   IMG=vm|vm-gen|vm-sec qnx.sh ...
-#   qnx.sh bins | image | gen | secure | start | stop | ssh <cmd> | push | guard | fetch
+#   qnx.sh bins | image | gen | secure | start | stop | ssh <cmd> | push | guard | guard-secure | fetch RUN_ID
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VM=$ROOT/build/${IMG:-vm}/output
@@ -33,10 +33,16 @@ case "${1:-}" in
     vm_ssh "mkdir -p /tmp/dg/results"
     scp "${SSH_OPTS[@]}" -P "$PORT" "$ROOT"/build/x86_64/dg_* "$ROOT"/config/* root@127.0.0.1:/tmp/dg/ ;;
   guard)
-    # Fresh actuator and supervisor, detached so ssh doesn't wait on them.
-    vm_ssh 'slay -f dg_torture dg_policy dg_supervisor dg_actuator 2>/dev/null; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup ./dg_supervisor >supervisor.log 2>&1 </dev/null & sleep 1' ;;
+    # Fresh actuator and supervisor, detached so ssh doesn't wait on them. Old guest results are kept.
+    vm_ssh 'slay -f dg_torture dg_policy dg_supervisor dg_actuator slm 2>/dev/null; cd /tmp/dg; nohup ./dg_actuator >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup ./dg_supervisor >supervisor.log 2>&1 </dev/null & sleep 1' ;;
+  guard-secure)
+    # Same, under the enforced policy's types, plus SLM owning the policy. Needs IMG=vm-sec.
+    vm_ssh 'slay -f dg_torture dg_policy dg_supervisor dg_actuator slm 2>/dev/null; cd /tmp/dg; nohup on -T dg_actuator_t /tmp/dg/dg_actuator >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup on -T dg_supervisor_t /tmp/dg/dg_supervisor >supervisor.log 2>&1 </dev/null & sleep 1' ;;
   fetch)
-    mkdir -p "$ROOT/results"
-    scp "${SSH_OPTS[@]}" -P "$PORT" 'root@127.0.0.1:/tmp/dg/results/*' "$ROOT/results/" ;;
+    # fetch RUN_ID: copies the guest's /tmp/dg/results/RUN_ID into results/RUN_ID. Never overwrites.
+    run=${2:?usage: qnx.sh fetch RUN_ID}
+    [ -e "$ROOT/results/$run" ] && { echo "results/$run already exists, pick a new run id"; exit 1; }
+    mkdir -p "$ROOT/results/$run"
+    scp "${SSH_OPTS[@]}" -P "$PORT" "root@127.0.0.1:/tmp/dg/results/$run/*" "$ROOT/results/$run/" ;;
   *) sed -n 2,3p "$0"; exit 2 ;;
 esac

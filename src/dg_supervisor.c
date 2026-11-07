@@ -214,6 +214,7 @@ int main(int argc, char **argv) {
     uint64_t t0 = dg_now_ns() + 100000000ull;
     g_log->period_ns = period_ns;
     g_log->t0_ns = t0;
+    g_log->pid = (uint64_t)getpid();
     struct itimerspec its = {.it_value = {(time_t)(t0 / 1000000000ull), (long)(t0 % 1000000000ull)}};
     if (timer_settime(g_timer, TIMER_ABSTIME, &its, NULL) == -1) { perror("timer_settime"); return 1; }
     atomic_store(&g_log->ready, 1);

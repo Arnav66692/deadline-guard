@@ -6,6 +6,7 @@ Q="$ROOT/scripts/qnx.sh"
 KEY="$ROOT/build/keys/id_ed25519"
 SCP=(scp -i "$KEY" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
 TRIALS=${TRIALS:-30}
+ONLY=${ONLY:-}  # set to one case name to run just that one, for testing this script
 
 "$Q" start && "$Q" push
 "$Q" ssh 'mkdir -p /tmp/dg/mut'
@@ -17,6 +18,7 @@ caught=0; total=0
 run_case() { # name supervisor_cmd actuator_args fault
   local name=$1 sup=$2 act=$3 fault=$4
   total=$((total + 1))
+  if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then echo "  SKIPPED: $name"; return; fi
   "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale 2>/dev/null; sleep 1; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator $act >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup $sup >supervisor.log 2>&1 </dev/null & sleep 1"
   local out rc
   out=$("$Q" ssh "cd /tmp/dg; ./dg_torture --trials $TRIALS --fault $fault </dev/null 2>/dev/null; echo rc=\$?")
@@ -38,4 +40,9 @@ ctrl=$("$Q" ssh "cd /tmp/dg; ./dg_torture --trials $TRIALS --fault bad,kill,late
 echo "$ctrl" | grep -vE '^late:' | cut -c1-120
 echo "caught $caught of $total broken guards"
 "$Q" stop
-[ "$caught" = "$total" ] && echo "$ctrl" | grep -q '^rc=0$' && echo "MUTATION CHECK PASS" || echo "MUTATION CHECK FAIL"
+if [ "$caught" = "$total" ] && echo "$ctrl" | grep -q '^rc=0$'; then
+  echo "MUTATION CHECK PASS"
+else
+  echo "MUTATION CHECK FAIL"
+  exit 1
+fi
