@@ -231,12 +231,14 @@ allow dg_supervisor_t self:ability {
 };
 
 # === Rules for type dg_torture_t ============
+# channel_connect:devb_t added by hand on Nov 7: the test runner writes results and child logs to /tmp,
+# which lives on the disk driver. The Nov 3 learning run recorded it, the Nov 7 run did not.
 allow dg_torture_t self:ability {
     spawn
     prot_exec
     map_fixed
     channel_connect:devb_t
-    settypeid:dg_policy_t
+    settypeid:dg_supervisor_t,dg_policy_t
 };
 
 # === Rules for type dhcpcd_t ============
@@ -405,18 +407,11 @@ allow pipe_t self:ability {
     nonroot
     pathspace
     prot_exec
-    signal:13
     map_fixed
     public_channel
     settypeid:pipe_t__run
 };
 derive_type pipe_t run pipe_t__run;
-
-# === Rules for type pipe_t__run ============
-allow pipe_t__run self:ability {
-    nonroot
-    signal:13
-};
 
 # === Rules for type qconn_t ============
 allow_attach qconn_t {
@@ -508,8 +503,8 @@ allow user_root_t self:ability {
     pgrp
     map_fixed
     xprocess_query:20-22,24-25,29-30,33-34,37-38,43-44,48
-    channel_connect:slogger_t,devb_t,pipe_t,io_sock_t,dg_actuator_t
-    settypeid:dg_actuator_t,dg_supervisor_t,dg_torture_t,dg_slm_t
+    channel_connect:slogger_t,devb_t,pipe_t,io_sock_t
+    settypeid:dg_actuator_t,dg_supervisor_t,dg_slm_t,dg_torture_t
     network/jailroot
 };
 

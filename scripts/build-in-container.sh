@@ -11,7 +11,7 @@ what=${1:-bins}
 OUT=/work/build/x86_64
 mkdir -p "$OUT"
 CFLAGS="-Vgcc_ntox86_64 -std=gnu11 -O2 -g -Wall -Wextra -Werror -D_QNX_SOURCE -I/work/src"
-for prog in dg_supervisor dg_actuator dg_policy dg_torture; do
+for prog in dg_supervisor dg_actuator dg_policy dg_torture dg_status; do
   qcc $CFLAGS -o "$OUT/$prog" "/work/src/$prog.c" /work/src/dg_core.c
 done
 file "$OUT/dg_supervisor"

@@ -16,6 +16,7 @@ Four programs, each its own QNX process:
 
 | Program | Role |
 |---|---|
+| `dg_status` | Read-only view of both logs for the operator console. |
 | `dg_supervisor` | The only process allowed to command the actuator. Top priority, pinned to its own CPU core, memory locked. Checks every move against the frame deadline and the envelope, and sends HOLD or STOP when a move is missing, late or out of bounds. |
 | `dg_actuator` | The motor driver, as a QNX resource manager at `/dev/dg_arm0`. Logs every command with its own timestamp, and stops by itself if the supervisor goes silent. |
 | `dg_policy` | A stand-in for the AI. Sends one move per frame, and can crash, hang, answer late, go out of bounds, hog the CPU or try to bypass the supervisor, on command. |
@@ -52,6 +53,12 @@ scripts/qnx.sh ssh 'cd /tmp/dg && ./dg_torture --trials 100 --out /tmp/dg/result
 scripts/qnx.sh fetch run1
 ```
 
+## Operator console
+
+`scripts/demo.sh --secure` boots the enforced image, starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. Buttons kill, freeze, delay or corrupt the AI, hog both CPUs, try the bypass, and kill or restart the supervisor.
+
+The console reads `dg_status`, which maps the shared logs read-only and prints one JSON line every 50 ms. The server (`console/server.py`) is Python standard library only.
+
 Host unit tests for the pure logic run anywhere:
 
 ```bash
@@ -71,6 +78,7 @@ cc -std=c11 -Isrc tests/test_core.c src/dg_core.c -o /tmp/dg_test_core && /tmp/d
 - A fault is only visible at a frame deadline, so the time from the fault itself to the fallback can be up to about three frames, not one.
 - The envelope is hard-coded in `src/dg_core.c`.
 - If the actuator process itself dies, nothing here stops the motors. Real hardware needs its own fail-safe for that.
+- In QEMU the emulated CPU sometimes stalls for longer than the 70 ms watchdog when the host is busy, and the actuator then stops on its own even though the supervisor is fine. That errs toward stopping. On hardware the watchdog should be set from the supervisor's measured worst case.
 
 ## License
 

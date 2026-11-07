@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadline Guard</title>
+<style>
+  :root {
+    --bg: #0a0c0f; --panel: #12161b; --line: #1f262e; --text: #e6edf3; --dim: #7d8a96;
+    --ai: #3ddc97; --hold: #f5b942; --stop: #ff5d5d; --wd: #a78bfa; --none: #2a323b;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); }
+  header { display: flex; align-items: center; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  h1 span { color: var(--dim); font-weight: 400; }
+  .pills { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+  .pill { font: 12px var(--mono); padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); }
+  .pill b { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--none); }
+  .pill.up b { background: var(--ai); } .pill.down b { background: var(--stop); }
+  main { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; padding: 16px 24px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .panel h2 { margin: 0 0 12px; font-size: 12px; font-weight: 500; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+  #arm { width: 100%; height: 340px; display: block; }
+  .state { font: 600 28px var(--mono); margin-top: 4px; }
+  .state small { font: 13px var(--sans); color: var(--dim); margin-left: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .stat .v { font: 600 20px var(--mono); }
+  .stat .k { color: var(--dim); font-size: 12px; }
+  .buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  button { background: #171c22; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px 8px;
+           font: 13px var(--sans); cursor: pointer; text-align: left; }
+  button:hover { border-color: #3a4652; }
+  button:disabled { opacity: .5; cursor: wait; }
+  button small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
+  #strip { width: 100%; height: 44px; display: block; }
+  .legend { display: flex; gap: 14px; color: var(--dim); font-size: 12px; margin-top: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  #log { font: 12px/1.6 var(--mono); height: 220px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  #log li { padding: 2px 0; border-bottom: 1px solid #161b21; color: var(--dim); }
+  #log li b { color: var(--text); font-weight: 500; }
+  .full { grid-column: 1 / -1; }
+  .note { color: var(--dim); font-size: 12px; margin-top: 10px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .grid, .buttons { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Deadline Guard <span>· QNX 8.0 · live</span></h1>
+  <div class="pills">
+    <div class="pill" id="p-sup"><b></b>supervisor</div>
+    <div class="pill" id="p-act"><b></b>actuator</div>
+    <div class="pill" id="p-ai"><b></b>AI policy</div>
+    <div class="pill" id="p-frame">frame</div>
+  </div>
+</header>
+<main>
+  <section class="panel">
+    <h2>Arm, as commanded at the actuator</h2>
+    <canvas id="arm"></canvas>
+    <div class="state" id="state">waiting<small>for the guard</small></div>
+  </section>
+  <section class="panel">
+    <h2>Counters</h2>
+    <div class="grid">
+      <div class="stat"><div class="v" id="c-ai">0</div><div class="k">AI moves forwarded</div></div>
+      <div class="stat"><div class="v" id="c-fb">0</div><div class="k">fallbacks (HOLD or STOP)</div></div>
+      <div class="stat"><div class="v" id="c-stale">0</div><div class="k">late answers dropped</div></div>
+      <div class="stat"><div class="v" id="c-clamp">0</div><div class="k">wild moves clamped</div></div>
+      <div class="stat"><div class="v" id="c-wd">0</div><div class="k">actuator stopped alone</div></div>
+      <div class="stat"><div class="v" id="c-deny">0</div><div class="k">bypass attempts blocked</div></div>
+    </div>
+    <h2 style="margin-top:18px">Break something</h2>
+    <div class="buttons">
+      <button data-a="kill_ai">Kill the AI<small>SIGKILL, SLM restarts it</small></button>
+      <button data-a="hang_ai">Freeze the AI<small>SIGSTOP</small></button>
+      <button data-a="resume_ai">Unfreeze<small>SIGCONT</small></button>
+      <button data-a="late_ai">Late answer<small>next move 50 ms late</small></button>
+      <button data-a="wild_ai">Wild move<small>next move out of bounds</small></button>
+      <button data-a="hog">CPU hog<small>both cores, 5 s</small></button>
+      <button data-a="bypass">Bypass attempt<small>AI opens the motor driver</small></button>
+      <button data-a="kill_supervisor">Kill the supervisor<small>actuator must stop alone</small></button>
+      <button data-a="restart_supervisor">Restart supervisor<small>guard takes over again</small></button>
+    </div>
+  </section>
+  <section class="panel full">
+    <h2>Last 300 frames at the actuator, newest on the right</h2>
+    <canvas id="strip"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--ai)"></i>AI move</span>
+      <span><i style="background:var(--hold)"></i>HOLD</span>
+      <span><i style="background:var(--stop)"></i>STOP</span>
+      <span><i style="background:var(--wd)"></i>actuator stopped alone</span>
+      <span><i style="background:var(--none)"></i>no command seen</span>
+    </div>
+  </section>
+  <section class="panel full">
+    <h2>What happened</h2>
+    <ul id="log"></ul>
+    <div class="note">Running in QEMU. Timing in an emulator is not real-time evidence. The actuator is simulated.</div>
+  </section>
+</main>
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COLORS = { AI: css('--ai'), HOLD: css('--hold'), STOP: css('--stop'), WATCHDOG: css('--wd') };
+const frames = new Map();   // frame number -> kind
+let last = null, pose = [0, 0, 0, 0], kind = null, denied = 0, latestFrame = 0;
+
+const log = (msg) => {
+  const li = document.createElement('li');
+  li.innerHTML = `<b>${new Date().toLocaleTimeString()}</b>  ${msg}`;
+  const ul = document.getElementById('log');
+  ul.prepend(li);
+  while (ul.children.length > 200) ul.lastChild.remove();
+};
+
+function fit(c) {
+  const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
+  const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function drawArm() {
+  const [g, w, h] = fit(document.getElementById('arm'));
+  g.clearRect(0, 0, w, h);
+  const color = COLORS[kind] || css('--dim');
+  g.strokeStyle = css('--line'); g.lineWidth = 1;
+  g.beginPath(); g.moveTo(w * .15, h - 30); g.lineTo(w * .85, h - 30); g.stroke();
+  let x = w / 2, y = h - 30, a = -Math.PI / 2;
+  const lens = [100, 80, 60, 40].map(l => l * Math.min(w, h * 1.4) / 420);
+  g.lineCap = 'round';
+  pose.forEach((j, i) => {
+    a += (j / 1000) * (Math.PI / 3);
+    const nx = x + Math.cos(a) * lens[i], ny = y + Math.sin(a) * lens[i];
+    g.strokeStyle = color; g.globalAlpha = 1 - i * .15; g.lineWidth = 14 - i * 3;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
+    g.globalAlpha = 1; g.fillStyle = css('--panel'); g.strokeStyle = color; g.lineWidth = 2;
+    g.beginPath(); g.arc(x, y, 7 - i, 0, Math.PI * 2); g.fill(); g.stroke();
+    x = nx; y = ny;
+  });
+}
+
+function drawStrip() {
+  const [g, w, h] = fit(document.getElementById('strip'));
+  g.clearRect(0, 0, w, h);
+  const n = 300, bw = w / n;
+  for (let i = 0; i < n; i++) {
+    const f = latestFrame - (n - 1 - i);
+    g.fillStyle = COLORS[frames.get(f)] || css('--none');
+    g.fillRect(i * bw + .5, 0, Math.max(1, bw - 1), h);
+  }
+}
+
+function setPill(id, up) {
+  const p = document.getElementById(id);
+  p.classList.toggle('up', up); p.classList.toggle('down', !up);
+}
+
+function onStatus(s) {
+  if (!s.ok) { document.getElementById('state').innerHTML = `offline<small>${s.why}</small>`; return; }
+  setPill('p-sup', s.supervisor_alive); setPill('p-act', s.actuator_alive); setPill('p-ai', s.policy_alive);
+  document.getElementById('p-frame').textContent = `frame ${s.frame} · ${s.period_us / 1000} ms`;
+  for (const c of s.cmds) {
+    if (c.k === 'WATCHDOG') frames.set(c.f + 1, c.k); else frames.set(c.f, c.k);
+    if (c.k !== kind) {
+      if (c.k === 'HOLD') log(`frame ${c.f}: no valid AI move by the deadline, <b>HOLD</b>`);
+      if (c.k === 'STOP') log(`frame ${c.f}: still nothing, <b>STOP</b>`);
+      if (c.k === 'WATCHDOG') log(`supervisor silent for ${s.watchdog_us / 1000} ms, actuator <b>stopped on its own</b>`);
+      if (c.k === 'AI' && kind) log(`frame ${c.f}: AI moves accepted again`);
+    }
+    kind = c.k; pose = c.j;
+  }
+  latestFrame = Math.max(latestFrame, s.frame);
+  for (const f of frames.keys()) if (f < latestFrame - 400) frames.delete(f);
+  if (last) {
+    if (s.stale > last.stale) log(`late answer dropped (${s.stale - last.stale})`);
+    if (s.clamped > last.clamped) log(`wild move clamped to the envelope (${s.clamped - last.clamped})`);
+    if (s.hellos > last.hellos) log(`AI connected with a clean hello`);
+    if (last.supervisor_alive && !s.supervisor_alive) log(`<b>supervisor is down</b>`);
+    if (!last.supervisor_alive && s.supervisor_alive) log(`supervisor is back`);
+    if (last.policy_alive && !s.policy_alive) log(`AI process is gone`);
+  }
+  last = s;
+  const words = { AI: ['AI', 'driving'], HOLD: ['HOLD', 'AI missed its deadline'], STOP: ['STOP', 'AI still silent'],
+                  WATCHDOG: ['STOP', 'actuator stopped on its own'] };
+  const [big, small] = words[kind] || ['…', ''];
+  const st = document.getElementById('state');
+  st.innerHTML = `${big}<small>${small}</small>`; st.style.color = COLORS[kind] || '';
+  document.getElementById('c-ai').textContent = s.ai;
+  document.getElementById('c-fb').textContent = s.fallbacks;
+  document.getElementById('c-stale').textContent = s.stale;
+  document.getElementById('c-clamp').textContent = s.clamped;
+  document.getElementById('c-wd').textContent = s.watchdog_stops;
+}
+
+new EventSource('/events').onmessage = e => { try { onStatus(JSON.parse(e.data)); } catch (_) {} };
+
+document.querySelectorAll('button[data-a]').forEach(b => b.onclick = async () => {
+  b.disabled = true;
+  try {
+    const r = await fetch('/action', { method: 'POST', body: JSON.stringify({ name: b.dataset.a }) });
+    const j = await r.json();
+    if (b.dataset.a === 'bypass') {
+      try {
+        const t = JSON.parse(j.output.split('\n').pop());
+        const blocked = t.attempts - t.opened;
+        denied += blocked; document.getElementById('c-deny').textContent = denied;
+        log(t.opened === 0 ? `AI tried to open the motor driver ${t.attempts} times, <b>0 got through</b> (${t.last_errno})`
+                           : `<b>bypass got through ${t.opened} of ${t.attempts} times</b>, no security policy on this image`);
+      } catch (_) { log(`bypass: ${j.output}`); }
+    } else {
+      log(`${b.firstChild.textContent.trim()}: ${j.ok ? 'sent' : 'failed'}${j.output ? ' · ' + j.output : ''}`);
+    }
+  } finally { b.disabled = false; }
+});
+
+(function frame() { drawArm(); drawStrip(); requestAnimationFrame(frame); })();
+</script>
+</body>
+</html>
