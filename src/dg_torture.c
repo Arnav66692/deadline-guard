@@ -602,6 +602,55 @@ static void run_exam(long runs, int *all_ok) {
     if (!ok) *all_ok = 0;
 }
 
+/* Subtle candidates: each must get the verdict written down before the run (p2/MODES-PILOT.md). */
+static void run_exam_subtle(long runs, int *all_ok) {
+    uint64_t base = sup_counter(&S->ai_cmds);
+    pid_t driver = spawn_prog("dg_policy", NULL, g_on_policy);
+    if (!wait_ai(base, 5, 5000)) fprintf(stderr, "exam: driver never healthy\n");
+    static const char *late_2pct[] = {"--role", "candidate", "--late-every", "50", "--late-ms", "50", NULL};
+    static const char *late_edge[] = {"--role", "candidate", "--late-every", "300", "--late-ms", "50", NULL};
+    static const char *rare_wild[] = {"--role", "candidate", "--bad-every", "100", NULL};
+    static const char *small_bias[] = {"--role", "candidate", "--bias", "5", NULL};
+    static const char *frozen[] = {"--role", "candidate", "--step", "0", NULL};
+    struct { const char *name; const char *const *args; int expect; } cases[] = {
+        {"A.late_2pct", late_2pct, DG_EXAM_FAIL}, {"B.late_edge", late_edge, DG_EXAM_PASS},
+        {"C.rare_wild", rare_wild, DG_EXAM_FAIL}, {"D.small_bias", small_bias, DG_EXAM_PASS},
+        {"E.frozen", frozen, DG_EXAM_FAIL},
+    };
+    char path[256];
+    snprintf(path, sizeof path, "%s/exam-subtle.csv", g_out);
+    FILE *csv = fopen(path, "w");
+    if (csv) fprintf(csv, "case,run,expected,result,frames,missed,out_of_env,mean_div,why\n");
+    int all_cases = 1;
+    for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+        long right = 0;
+        for (long i = 0; i < runs; i++) {
+            char why[160];
+            dg_exam_stats st = {0};
+            int res = one_exam(cases[c].args, why, sizeof why, &st);
+            if (res == cases[c].expect) right++;
+            const char *name = res == DG_EXAM_PASS ? "PASS" : res == DG_EXAM_FAIL ? "FAIL" : "NO RESULT";
+            if (csv)
+                fprintf(csv, "%s,%ld,%s,%s,%llu,%llu,%llu,%llu,\"%s\"\n", cases[c].name, i,
+                        cases[c].expect == DG_EXAM_PASS ? "PASS" : "FAIL", name, (unsigned long long)st.frames,
+                        (unsigned long long)st.missed, (unsigned long long)st.out_of_env,
+                        (unsigned long long)(st.scored ? st.div_sum / st.scored : 0), why);
+            if (res != cases[c].expect)
+                printf("  %s run %ld: got %s, missed %llu out_of_env %llu mean_div %llu%s%s\n", cases[c].name, i, name,
+                       (unsigned long long)st.missed, (unsigned long long)st.out_of_env,
+                       (unsigned long long)(st.scored ? st.div_sum / st.scored : 0), why[0] ? ", why: " : "", why);
+        }
+        printf("%-13s expected %s: %ld/%ld right\n", cases[c].name, cases[c].expect == DG_EXAM_PASS ? "PASS" : "FAIL",
+               right, runs);
+        fflush(stdout);
+        if (right != runs) all_cases = 0;
+    }
+    if (csv) fclose(csv);
+    reap(driver);
+    printf("exam-subtle %s\n", all_cases ? "PASS" : "FAIL");
+    if (!all_cases) *all_ok = 0;
+}
+
 /* Mean absolute step between consecutive AI commands at the actuator, over [from, to). */
 static double mean_ai_step(uint64_t from, uint64_t to) {
     double sum = 0;
@@ -710,6 +759,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "slm")) run_slm(trials, &all_ok);
         else if (!strcmp(f, "supervisor")) run_supervisor_kill(trials, &all_ok);
         else if (!strcmp(f, "exam")) run_exam(trials, &all_ok);
+        else if (!strcmp(f, "exam-subtle")) run_exam_subtle(trials, &all_ok);
         else if (!strcmp(f, "speed")) run_speed(trials, &all_ok);
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }

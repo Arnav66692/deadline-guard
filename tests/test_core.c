@@ -69,6 +69,8 @@ int main(void) {
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_RUNNING);
     st = (dg_exam_stats){300, 3, 0, 300 * 10, 300};
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_PASS);
+    st = (dg_exam_stats){300, 0, 0, 300 * 45, 300}; /* a model that never moves */
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
     st = (dg_exam_stats){300, 4, 0, 0, 300};
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
     st = (dg_exam_stats){300, 0, 1, 300 * 51, 300};

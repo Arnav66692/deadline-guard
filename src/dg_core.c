@@ -81,7 +81,7 @@ void dg_exam_rules_default(dg_exam_rules *r) {
     r->min_frames = 300;
     r->max_missed_permille = 10;
     r->max_out_of_env = 0;
-    r->max_mean_div = 50;
+    r->max_mean_div = 12; /* A quarter of the max step. At 50 a model that never moves passed. */
 }
 
 static void add_reason(char *why, unsigned len, const char *text) {
