@@ -1,0 +1,78 @@
+# Runbook: QNX 8.0 in QEMU from an Apple Silicon Mac
+
+QNX SDP 8.0 doesn't run on macOS or ARM hosts, so the host tools run in an x86_64 Docker container. The SDP and the activated license live on a Docker volume named `qnx-home`.
+
+## One-time setup
+
+1. Get the free QNX 8.0 non-commercial license (qnx.com/getqnx) and download the QNX Software Center installer for Linux.
+2. Install the SDP headless into the volume. You type your myQNX login and license key into hidden prompts. A sample script is in the parent project, `tools/qnx-docker/install.sh`.
+3. Build the host image: `docker build -t qnx-host --platform linux/amd64 -f host.Dockerfile .` (Ubuntu 24.04 plus make, file, cpio, openssh-client).
+4. Install QEMU on the Mac: `brew install qemu`.
+
+Start Docker with a timeout, since a plain launch can leave its VM down:
+
+```bash
+perl -e 'alarm shift; exec @ARGV' 200 docker desktop start --timeout 180
+```
+
+Stop Docker again before long QEMU runs. They compete for memory.
+
+## Images
+
+| Command | Image | Use |
+|---|---|---|
+| `scripts/qnx.sh image` | `build/vm` | Plain image with ssh |
+| `scripts/qnx.sh gen` | `build/vm-gen` | Security policy learning mode (`--secpol=open`) |
+| `scripts/qnx.sh secure` | `build/vm-sec` | Enforces `config/secpol.pol` |
+
+SDP 8.0's image template copies `sshd-session` but not `sshd-auth`, so sshd exits at boot. `scripts/build-in-container.sh` adds it back with an image snippet and restarts sshd once the system is up.
+
+## Plain run
+
+```bash
+scripts/qnx.sh bins && scripts/qnx.sh start && scripts/qnx.sh push && scripts/qnx.sh guard
+scripts/qnx.sh ssh 'cd /tmp/dg && ./dg_torture --trials 100 --fault kill,hang,late,hog,bad --out /tmp/dg/results/RUN1'
+scripts/qnx.sh fetch RUN1
+scripts/qnx.sh stop
+```
+
+Use a new run id every time. `fetch` refuses to overwrite an existing results folder.
+
+## Enforced security policy
+
+```bash
+IMG=vm-sec scripts/qnx.sh start && scripts/qnx.sh push && scripts/qnx.sh guard-secure
+scripts/qnx.sh ssh 'on -T dg_torture_t /tmp/dg/dg_torture --trials 100 --policy-type dg_policy_t --out /tmp/dg/results/SEC1'
+```
+
+Bypass test. The root shell isn't allowed to switch into the AI's type, so go through the torture type:
+
+```bash
+scripts/qnx.sh ssh 'on -T dg_torture_t /proc/boot/on -T dg_policy_t /tmp/dg/dg_policy --try-actuator 1000'
+scripts/qnx.sh ssh '/tmp/dg/dg_policy --try-actuator 1000'   # control, root shell
+```
+
+## SLM restart
+
+```bash
+scripts/qnx.sh ssh 'cd /tmp/dg; nohup on -T dg_slm_t /system/bin/slm -n /dev/slm-dg -R 600/min -s all -x all /tmp/dg/slm-policy-typed.xml >slm.log 2>&1 </dev/null & sleep 3'
+scripts/qnx.sh ssh 'on -T dg_torture_t /tmp/dg/dg_torture --trials 50 --fault slm --out /tmp/dg/results/SLM1'
+```
+
+## Supervisor death
+
+```bash
+scripts/qnx.sh ssh 'cd /tmp/dg && ./dg_torture --trials 50 --fault supervisor --out /tmp/dg/results/SUP1'
+```
+
+Under the enforced policy this also needs the torture type to be allowed to start `dg_supervisor_t`, which the current policy doesn't grant. Relearn the policy with `gen` first.
+
+## Changing the code under the enforced policy
+
+The policy only allows what was seen during learning. After any change that opens new paths or channels, rebuild `gen`, exercise everything under its type, read the policy with `ssh ... cat /dev/secpolgenerate/policy` (scp won't copy it correctly), remove test-only types, then rebuild `secure`.
+
+## Gotchas
+
+- Keep long guest commands detached (`nohup ... >file 2>&1 </dev/null &`) or ssh waits on them.
+- QEMU's temporary overlay and swap can eat several GB of host disk during long runs. Watch `df -h ~` and stop QEMU when done.
+- QEMU uses TCG on Apple Silicon, so guest timing depends on how busy the Mac is. Close heavy apps before timing runs.

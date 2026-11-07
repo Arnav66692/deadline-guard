@@ -1,23 +1,77 @@
 # Deadline Guard
 
-A supervisor prototype for QNX OS 8.0 that checks actions from an unreliable robot policy and issues HOLD or STOP commands when actions are missing or late. The current policy is a fault-injecting stand-in, and the actuator is simulated. Real-time performance and physical stopping are not established.
+A supervisor prototype for QNX OS 8.0 that sits between an unreliable robot AI and the motors. The AI has to deliver every move before a 33 ms frame deadline, inside a safety envelope. If a move is missing, late or out of bounds, the supervisor sends HOLD, then STOP. The AI can't reach the motor driver directly, because a QNX security policy forbids it. If the supervisor itself dies, the motor driver stops on its own.
 
-Work in progress for the QNX Global Hackathon. See `src/` for the four programs: `dg_supervisor`, `dg_actuator`, `dg_policy` (a stand-in AI with fault injection) and `dg_torture`.
+Status: prototype. The AI is a stand-in that fails on command, and the actuator is simulated. It runs on QNX 8.0 in QEMU. Real-time performance on hardware and physical stopping are not established yet.
 
-## Build and test
+Built for the QNX Global Hackathon (Robotics & Medical).
 
-Pure logic, on any host:
+## Why
+
+Robots increasingly take their moves from AI models, and those models crash, freeze, answer late and sometimes answer nonsense. They are also too large and change too fast to safety-certify. The practical answer is to fence the AI in with something small that can be trusted. Deadline Guard is that fence, and it leans on what QNX does well: message passing with deadlines, strict priorities, process isolation and security policies.
+
+## How it works
+
+Four programs, each its own QNX process:
+
+| Program | Role |
+|---|---|
+| `dg_supervisor` | The only process allowed to command the actuator. Top priority, pinned to its own CPU core, memory locked. Checks every move against the frame deadline and the envelope, and sends HOLD or STOP when a move is missing, late or out of bounds. |
+| `dg_actuator` | The motor driver, as a QNX resource manager at `/dev/dg_arm0`. Logs every command with its own timestamp, and stops by itself if the supervisor goes silent. |
+| `dg_policy` | A stand-in for the AI. Sends one move per frame, and can crash, hang, answer late, go out of bounds, hog the CPU or try to bypass the supervisor, on command. |
+| `dg_torture` | Breaks the AI on purpose, many times per fault, and checks the guard held, from both the supervisor's log and the actuator's own log. |
+
+More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## QNX features used, and where
+
+| QNX feature | Where |
+|---|---|
+| Message passing with a named channel | `name_attach` in `src/dg_supervisor.c` `main`, `MsgSend` in `src/dg_policy.c` |
+| Reply-blocked clients as a frame clock | `on_tick` and `on_action` in `src/dg_supervisor.c`: the AI stays blocked until the next frame, and its reply carries the frame it must answer |
+| Timer pulses for deadlines | `arm_next` in `src/dg_supervisor.c` (one-shot at each absolute frame boundary) |
+| Priority and CPU pinning | `dg_set_rt` and `dg_pin_cpu` (`ThreadCtl(_NTO_TCTL_RUNMASK)`) in `src/dg_os.h`. `on_action` resets the supervisor's priority, because QNX message passing makes a server inherit its client's priority |
+| Resource manager | `src/dg_actuator.c`: `resmgr_attach`, `io_write` |
+| Watchdog with a pulse and a timer | `pulse_attach`, `arm_watchdog` and `on_watchdog` in `src/dg_actuator.c` |
+| Security policy (secpol) | `config/secpol.pol`: the AI's type `dg_policy_t` may connect only to `dg_supervisor_t`, and only `dg_supervisor_t` may connect to `dg_actuator_t`. `try_actuator` in `src/dg_policy.c` tests the bypass |
+| System Launch and Monitor (SLM) | `config/slm-policy-typed.xml` restarts a dead AI under its security type. The supervisor trusts it again only after a clean hello |
+
+## Build and run
+
+You need QNX SDP 8.0 (free for non-commercial use through QNX Everywhere) on an x86_64 Linux host. On an Apple Silicon Mac it runs inside Docker. See [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+Target: QNX OS 8.0, x86_64, in QEMU. Toolchain: `qcc -Vgcc_ntox86_64` from SDP 8.0.
+
+```bash
+scripts/qnx.sh bins          # build with qcc
+scripts/qnx.sh image         # QEMU image with ssh
+scripts/qnx.sh start         # boot it
+scripts/qnx.sh push          # copy the programs to /tmp/dg
+scripts/qnx.sh guard         # start actuator and supervisor
+scripts/qnx.sh ssh 'cd /tmp/dg && ./dg_torture --trials 100 --out /tmp/dg/results/run1'
+scripts/qnx.sh fetch run1
+```
+
+Host unit tests for the pure logic run anywhere:
 
 ```bash
 cc -std=c11 -Isrc tests/test_core.c src/dg_core.c -o /tmp/dg_test_core && /tmp/dg_test_core
 ```
 
-QNX target, with the QNX SDP 8.0 on a Docker volume `qnx-home` and QEMU on the host:
+## How it is tested
 
-```bash
-scripts/qnx.sh image
-scripts/qnx.sh start
-scripts/qnx.sh push
-scripts/qnx.sh guard
-scripts/qnx.sh ssh 'cd /tmp/dg && ./dg_torture --trials 1000'
-```
+- `dg_torture` stages: `kill`, `hang`, `late`, `hog`, `bad`, `slm` and `supervisor`. Each stage checks every frame from the actuator's own log: exactly one command per frame, on time, inside the envelope, and no unexpected watchdog stop. The run fails on any miss, and fails instead of hanging if the supervisor stops advancing.
+- `tests/run_mutants.sh` builds deliberately broken supervisors (no clamping, no fallback, forwarding stale moves, running below the AI's priority) and requires the torture run to catch every one. The real guard must pass the same stages.
+- The security policy is tested by running the AI's binary under its own type, trying to open `/dev/dg_arm0`, and comparing against the same binary in a root shell.
+
+## Limits, said plainly
+
+- The actuator is simulated. HOLD and STOP are commands in a log, not a physical brake.
+- QEMU is not a real-time platform. Timing behavior on real hardware is not established yet.
+- A fault is only visible at a frame deadline, so the time from the fault itself to the fallback can be up to about three frames, not one.
+- The envelope is hard-coded in `src/dg_core.c`.
+- If the actuator process itself dies, nothing here stops the motors. Real hardware needs its own fail-safe for that.
+
+## License
+
+Apache-2.0. QNX, the SDP and the target image are not included. Get your own license at qnx.com/getqnx.

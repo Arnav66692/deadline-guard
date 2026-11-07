@@ -1,0 +1,36 @@
+# Architecture
+
+## The frame loop
+
+Time is cut into frames of P = 33 ms. Frame k runs from t0 + kP to t0 + (k+1)P.
+
+1. At each frame boundary a timer pulse wakes `dg_supervisor` (`on_tick`). It re-arms a one-shot timer at the next absolute boundary (`arm_next`), so a stall can't leave the clock permanently out of phase.
+2. If the frame that just ended had no accepted move, the supervisor issues a fallback for it (`issue_fallback`): HOLD the last pose for the first 3 missed frames, then STOP.
+3. The AI (`dg_policy`) is reply-blocked on its last `MsgSend`. The supervisor releases it with a reply carrying the new frame number. The AI must send its move for that frame before the deadline.
+4. A move arriving for an old frame is stale and dropped. A move arriving within 2 ms of the deadline (the guard band) is refused, and the frame gets its fallback instead. A move outside the envelope is clamped (`dg_envelope_apply`).
+5. Accepted moves go straight to the actuator with `write()` on `/dev/dg_arm0`.
+
+## Trust
+
+- The supervisor only accepts moves from the connection that sent a clean hello first. When that connection disconnects, trust goes with it. A restarted AI has to say hello again.
+- QNX message passing raises or lowers a server to its client's priority. The supervisor resets its own priority at the start of every move it handles, so a low-priority AI can't drag it down.
+
+## Isolation
+
+`config/secpol.pol` was generated with `secpolgenerate` while every program ran under its own type, then enforced with `--secpol=secure`. The relevant rules:
+
+- `dg_policy_t` has `channel_connect:dg_supervisor_t` and nothing else that reaches the actuator.
+- `dg_supervisor_t` has `channel_connect:dg_actuator_t`.
+- `dg_actuator_t` may attach `/dev/dg_arm0`.
+
+The device node is mode 0666 on purpose, so file permissions aren't what keeps the AI out. The policy is.
+
+## Failure of the guard itself
+
+- AI dies: SLM restarts it (`config/slm-policy-typed.xml`), and the supervisor covers the gap with fallbacks.
+- Supervisor dies: the actuator re-arms a 70 ms one-shot timer on every command (`arm_watchdog`). If it fires, the actuator records a STOP by itself (`on_watchdog`).
+- Actuator dies: not handled here. Real hardware needs its own fail-safe below this layer.
+
+## Evidence
+
+`dg_actuator` writes every command with its own receive timestamp into shared memory (`/dg_act`). `dg_supervisor` writes its fallbacks, stale drops and clamps into `/dg_sup`. `dg_torture` checks the actuator's log independently of the supervisor's claims, so a supervisor bug can't hide itself.
