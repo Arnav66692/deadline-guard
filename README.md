@@ -1,6 +1,6 @@
 # Deadline Guard
 
-A small real-time supervisor for QNX OS 8.0 that lets an unreliable AI drive a robot and still guarantees a safe, on-time fallback when the AI crashes, hangs, runs late or goes out of bounds.
+A supervisor prototype for QNX OS 8.0 that checks actions from an unreliable robot policy and issues HOLD or STOP commands when actions are missing or late. The current policy is a fault-injecting stand-in, and the actuator is simulated. Real-time performance and physical stopping are not established.
 
 Work in progress for the QNX Global Hackathon. See `src/` for the four programs: `dg_supervisor`, `dg_actuator`, `dg_policy` (a stand-in AI with fault injection) and `dg_torture`.
 
