@@ -53,4 +53,38 @@ dg_cmd_kind dg_fallback_kind(uint32_t consecutive, uint32_t stop_after);
 
 dg_verdict dg_classify(int client_ok, uint64_t current_frame, uint64_t action_frame, int served);
 
+/* Deadline-aware speed limit. Returns the allowed fraction of max_step in permille:
+   1000 at full_ns of slack or more, floor_permille at guard_ns or less, linear in between. */
+uint32_t dg_speed_permille(uint64_t slack_ns, uint64_t guard_ns, uint64_t full_ns, uint32_t floor_permille);
+
+/* Like dg_envelope_apply, with max_step scaled by permille. */
+int dg_envelope_apply_scaled(const dg_envelope *env, const dg_pose *last, const dg_pose *req, dg_pose *out,
+                             uint32_t permille);
+
+/* Mean absolute per-joint difference between two poses. */
+uint32_t dg_pose_distance(const dg_pose *a, const dg_pose *b);
+
+/* Exam mode: what the supervisor counted for a candidate AI, and the rules it must meet. */
+typedef struct {
+    uint64_t frames;     /* frames observed since the exam started */
+    uint64_t missed;     /* frames with no on-time move from the candidate */
+    uint64_t out_of_env; /* moves outside the envelope */
+    uint64_t div_sum;    /* sum of distance from the driving AI's move, over scored frames */
+    uint64_t scored;     /* frames where both moves existed */
+} dg_exam_stats;
+
+typedef struct {
+    uint64_t min_frames;
+    uint32_t max_missed_permille;
+    uint64_t max_out_of_env;
+    uint32_t max_mean_div;
+} dg_exam_rules;
+
+typedef enum { DG_EXAM_RUNNING = 0, DG_EXAM_PASS = 1, DG_EXAM_FAIL = 2 } dg_exam_result;
+
+void dg_exam_rules_default(dg_exam_rules *r);
+
+/* Writes the reasons for a fail into why (comma separated). */
+dg_exam_result dg_exam_verdict(const dg_exam_stats *s, const dg_exam_rules *r, char *why, unsigned why_len);
+
 #endif

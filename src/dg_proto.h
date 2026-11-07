@@ -15,6 +15,8 @@
 /* Above _IO_MAX, so they can't be confused with resource manager messages. */
 enum { DG_MSG_HELLO = 0x4801, DG_MSG_ACTION = 0x4802 };
 enum { DG_ST_OK = 0, DG_ST_STALE = 1, DG_ST_REJECTED = 2 };
+/* Sent in dg_msg.subtype with the hello. A candidate is examined, never obeyed. */
+enum { DG_ROLE_DRIVER = 0, DG_ROLE_CANDIDATE = 1 };
 
 typedef struct {
     uint16_t type;
@@ -28,6 +30,7 @@ typedef struct {
     uint64_t frame; /* the frame the policy should answer next */
     uint32_t status;
     uint32_t pad;
+    dg_pose obs;    /* the pose last commanded at the actuator, what both AIs see */
 } dg_reply;
 
 /* What the supervisor writes to the actuator. */
@@ -67,6 +70,20 @@ typedef struct {
     atomic_uint_fast64_t ticks_late_5ms;    /* timer pulses handled more than 5 ms late */
     atomic_uint_fast64_t frames_skipped;    /* whole frames that passed between two ticks */
     atomic_uint_fast64_t ready;
+    /* Deadline-aware speed limit */
+    atomic_uint_fast64_t speed_permille; /* allowed fraction of max step right now */
+    atomic_uint_fast64_t slack_avg_ns;   /* running average of time left when moves arrive */
+    atomic_uint_fast64_t speed_limited;  /* moves cut down by the speed limit */
+    /* Exam mode, reset when a candidate says hello */
+    atomic_uint_fast64_t exam_active;
+    atomic_uint_fast64_t exam_frames;
+    atomic_uint_fast64_t exam_missed;
+    atomic_uint_fast64_t exam_out_of_env;
+    atomic_uint_fast64_t exam_div_sum;
+    atomic_uint_fast64_t exam_scored;
+    atomic_uint_fast64_t exam_stale;
+    atomic_uint_fast64_t exam_count;     /* exams started since boot */
+    dg_pose cand_pose;                   /* the candidate's last move, for the console's ghost arm */
     uint64_t t0_ns;
     uint64_t period_ns;
     uint64_t pid;

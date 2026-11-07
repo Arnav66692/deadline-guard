@@ -6,6 +6,12 @@ Status: prototype. The AI is a stand-in that fails on command, and the actuator 
 
 Built for the QNX Global Hackathon (Robotics & Medical).
 
+## Two modes
+
+**Guard mode** keeps the robot safe while an AI drives it. It also has a deadline-aware speed limit. The supervisor watches how much time the AI leaves before each deadline, and the closer it cuts it, the smaller the step it may take: full speed with 20 ms or more to spare, down to 20% at the 2 ms guard band, and straight to 20% after a missed frame. So the robot slows down while the AI is struggling, before it fails, not only after.
+
+**Exam mode** tests a new AI before it's allowed to drive. A candidate AI connects as an examinee and gets the same frame and the same view of the arm as the driving AI. Its moves are scored every frame and never reach the motors, and its security type can't reach the actuator either. After 300 frames it gets a report card: PASS, or FAIL with reasons (too many missed or late frames, moves outside the envelope, too far from the trusted AI). This is for teams shipping new models to robots and vehicles over the air: the model has to pass on the real-time target before it touches the hardware.
+
 ## Why
 
 Robots increasingly take their moves from AI models, and those models crash, freeze, answer late and sometimes answer nonsense. They are also too large and change too fast to safety-certify. The practical answer is to fence the AI in with something small that can be trusted. Deadline Guard is that fence, and it leans on what QNX does well: message passing with deadlines, strict priorities, process isolation and security policies.
@@ -19,7 +25,7 @@ Four programs, each its own QNX process:
 | `dg_status` | Read-only view of both logs for the operator console. |
 | `dg_supervisor` | The only process allowed to command the actuator. Top priority, pinned to its own CPU core, memory locked. Checks every move against the frame deadline and the envelope, and sends HOLD or STOP when a move is missing, late or out of bounds. |
 | `dg_actuator` | The motor driver, as a QNX resource manager at `/dev/dg_arm0`. Logs every command with its own timestamp, and stops by itself if the supervisor goes silent. |
-| `dg_policy` | A stand-in for the AI. Sends one move per frame, and can crash, hang, answer late, go out of bounds, hog the CPU or try to bypass the supervisor, on command. |
+| `dg_policy` | A stand-in for the AI. Sends one move per frame, and can crash, hang, answer late, go out of bounds, hog the CPU, think slowly, drift, or try to bypass the supervisor, on command. Runs as the driver or as an exam candidate (`--role candidate`). |
 | `dg_torture` | Breaks the AI on purpose, many times per fault, and checks the guard held, from both the supervisor's log and the actuator's own log. |
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -55,7 +61,7 @@ scripts/qnx.sh fetch run1
 
 ## Operator console
 
-`scripts/demo.sh --secure` boots the enforced image, sets the actuator watchdog to 150 ms for QEMU (see Limits), starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. Buttons kill, freeze, delay or corrupt the AI, hog both CPUs, try the bypass, and kill or restart the supervisor.
+`scripts/demo.sh --secure` boots the enforced image, sets the actuator watchdog to 150 ms for QEMU (see Limits), starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. Buttons kill, freeze, delay, slow down or corrupt the AI, hog both CPUs, try the bypass, kill or restart the supervisor, and run an exam on a good or a bad candidate, with the candidate drawn as a dashed ghost arm.
 
 The console reads `dg_status`, which maps the shared logs read-only and prints one JSON line every 50 ms. The server (`console/server.py`) is Python standard library only.
 
@@ -67,7 +73,7 @@ cc -std=c11 -Isrc tests/test_core.c src/dg_core.c -o /tmp/dg_test_core && /tmp/d
 
 ## How it is tested
 
-- `dg_torture` stages: `kill`, `hang`, `late`, `hog`, `bad`, `slm` and `supervisor`. Each stage checks every frame from the actuator's own log: exactly one command per frame, on time, inside the envelope, and no unexpected watchdog stop. The run fails on any miss, and fails instead of hanging if the supervisor stops advancing.
+- `dg_torture` stages: `kill`, `hang`, `late`, `hog`, `bad`, `slm`, `supervisor`, `exam` (good candidates must pass, bad ones must fail with a reason) and `speed` (the same AI thinking fast, then slowly, must be allowed smaller steps when slow). Each stage checks every frame from the actuator's own log: exactly one command per frame, on time, inside the envelope, and no unexpected watchdog stop. The run fails on any miss, and fails instead of hanging if the supervisor stops advancing.
 - `tests/run_mutants.sh` builds deliberately broken supervisors (no clamping, no fallback, forwarding stale moves, running below the AI's priority) and requires the torture run to catch every one. The real guard must pass the same stages.
 - The security policy is tested by running the AI's binary under its own type, trying to open `/dev/dg_arm0`, and comparing against the same binary in a root shell.
 

@@ -539,6 +539,125 @@ static void run_supervisor_kill(long trials, int *all_ok) {
     if (!ok) *all_ok = 0;
 }
 
+/* Exam pilot: good candidates must pass, bad ones must fail with a reason. Rules in p2/MODES-PILOT.md. */
+static int one_exam(const char *const *cand_args, char *why, unsigned why_len, dg_exam_stats *st) {
+    uint64_t count0 = sup_counter(&S->exam_count);
+    pid_t c = spawn_prog("dg_policy", cand_args, g_on_policy);
+    dg_exam_rules rules;
+    dg_exam_rules_default(&rules);
+    dg_exam_result res = DG_EXAM_RUNNING;
+    for (long t = 0; t < 30000 && res == DG_EXAM_RUNNING; t += 20) {
+        dg_sleep_ms(20);
+        if (sup_counter(&S->exam_count) == count0) continue;
+        st->frames = sup_counter(&S->exam_frames);
+        st->missed = sup_counter(&S->exam_missed);
+        st->out_of_env = sup_counter(&S->exam_out_of_env);
+        st->div_sum = sup_counter(&S->exam_div_sum);
+        st->scored = sup_counter(&S->exam_scored);
+        res = dg_exam_verdict(st, &rules, why, why_len);
+    }
+    reap(c);
+    return (int)res;
+}
+
+static void run_exam(long runs, int *all_ok) {
+    uint64_t base = sup_counter(&S->ai_cmds);
+    pid_t driver = spawn_prog("dg_policy", NULL, g_on_policy);
+    if (!wait_ai(base, 5, 5000)) fprintf(stderr, "exam: driver never healthy\n");
+    const char *good[] = {"--role", "candidate", NULL};
+    const char *bad[] = {"--role", "candidate", "--late-every", "20", "--late-ms", "50", "--drift", "5", NULL};
+    long good_pass = 0, bad_fail = 0, bad_fail_reasoned = 0;
+    char path[256];
+    snprintf(path, sizeof path, "%s/exam.csv", g_out);
+    FILE *csv = fopen(path, "w");
+    if (csv) fprintf(csv, "run,candidate,result,frames,missed,out_of_env,mean_div,why\n");
+    for (long i = 0; i < runs; i++) {
+        for (int b = 0; b < 2; b++) {
+            char why[160];
+            dg_exam_stats st = {0};
+            int res = one_exam(b ? bad : good, why, sizeof why, &st);
+            const char *name = res == DG_EXAM_PASS ? "PASS" : res == DG_EXAM_FAIL ? "FAIL" : "NO RESULT";
+            if (!b && res == DG_EXAM_PASS) good_pass++;
+            if (b && res == DG_EXAM_FAIL) {
+                bad_fail++;
+                if (why[0]) bad_fail_reasoned++;
+            }
+            printf("exam %ld %-4s %s: frames %llu missed %llu out_of_env %llu mean_div %llu%s%s\n", i, b ? "bad" : "good",
+                   name, (unsigned long long)st.frames, (unsigned long long)st.missed,
+                   (unsigned long long)st.out_of_env, (unsigned long long)(st.scored ? st.div_sum / st.scored : 0),
+                   why[0] ? ", why: " : "", why);
+            if (csv)
+                fprintf(csv, "%ld,%s,%s,%llu,%llu,%llu,%llu,\"%s\"\n", i, b ? "bad" : "good", name,
+                        (unsigned long long)st.frames, (unsigned long long)st.missed,
+                        (unsigned long long)st.out_of_env,
+                        (unsigned long long)(st.scored ? st.div_sum / st.scored : 0), why);
+            fflush(stdout);
+        }
+    }
+    if (csv) fclose(csv);
+    reap(driver);
+    int ok = good_pass == runs && bad_fail == runs && bad_fail_reasoned == runs;
+    printf("exam %s: good passed %ld/%ld, bad failed %ld/%ld (with a reason %ld)\n", ok ? "PASS" : "FAIL", good_pass, runs,
+           bad_fail, runs, bad_fail_reasoned);
+    if (!ok) *all_ok = 0;
+}
+
+/* Mean absolute step between consecutive AI commands at the actuator, over [from, to). */
+static double mean_ai_step(uint64_t from, uint64_t to) {
+    double sum = 0;
+    long n = 0;
+    const dg_act_entry *prev = NULL;
+    for (uint64_t i = from; i < to; i++) {
+        const dg_act_entry *e = &A->e[i % DG_RING];
+        if (e->cmd.kind != DG_CMD_AI || (e->cmd.pad & DG_ACT_WATCHDOG)) { prev = NULL; continue; }
+        if (prev && e->cmd.frame == prev->cmd.frame + 1) {
+            sum += (double)dg_pose_distance(&e->cmd.pose, &prev->cmd.pose);
+            n++;
+        }
+        prev = e;
+    }
+    return n ? sum / (double)n : -1;
+}
+
+/* Speed pilot: same AI, fast then slow thinking. Rules in p2/MODES-PILOT.md. */
+static void run_speed(long runs, int *all_ok) {
+    long passed = 0;
+    for (long i = 0; i < runs; i++) {
+        stage s;
+        marks m;
+        begin(&s, &m, "speed");
+        uint64_t base = sup_counter(&S->ai_cmds);
+        pid_t p = spawn_prog("dg_policy", NULL, g_on_policy);
+        wait_ai(base, 5, 5000);
+        uint64_t f0 = sup_counter(&S->current_frame);
+        wait_frame(f0 + 20, 5000);
+        uint64_t fast_from = atomic_load(&A->head);
+        wait_frame(f0 + 220, 20000);
+        uint64_t fast_to = atomic_load(&A->head);
+        kill(p, SIGHUP); /* now 25 ms of thinking per move */
+        uint64_t f1 = sup_counter(&S->current_frame);
+        wait_frame(f1 + 20, 5000);
+        uint64_t slow_from = atomic_load(&A->head);
+        uint64_t permille_slow = sup_counter(&S->speed_permille);
+        wait_frame(f1 + 220, 20000);
+        uint64_t slow_to = atomic_load(&A->head);
+        reap(p);
+        double fast = mean_ai_step(fast_from, fast_to), slow = mean_ai_step(slow_from, slow_to);
+        s.frame_to = sup_counter(&S->current_frame) - 2;
+        wait_frame(s.frame_to + 3, 5000);
+        coverage(&s, m.act_from);
+        int ok = fast > 0 && slow >= 0 && slow <= 0.6 * fast && s.cov_envelope == 0 && !s.stalled;
+        if (ok) passed++;
+        printf("speed run %ld %s: mean step fast %.1f slow %.1f (ratio %.2f), speed allowed %llu permille, envelope %ld\n", i,
+               ok ? "PASS" : "FAIL", fast, slow, fast > 0 ? slow / fast : 0, (unsigned long long)permille_slow,
+               s.cov_envelope);
+        fflush(stdout);
+    }
+    int ok = passed == runs;
+    printf("speed %s: %ld/%ld runs\n", ok ? "PASS" : "FAIL", passed, runs);
+    if (!ok) *all_ok = 0;
+}
+
 int main(int argc, char **argv) {
     long trials = 1000;
     const char *faults = "kill,hang,late,hog,bad";
@@ -590,6 +709,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "hog")) run_hog(trials, &all_ok, ncpu);
         else if (!strcmp(f, "slm")) run_slm(trials, &all_ok);
         else if (!strcmp(f, "supervisor")) run_supervisor_kill(trials, &all_ok);
+        else if (!strcmp(f, "exam")) run_exam(trials, &all_ok);
+        else if (!strcmp(f, "speed")) run_speed(trials, &all_ok);
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }
     }

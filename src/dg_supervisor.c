@@ -38,6 +38,16 @@ static uint64_t g_guard_ns = 2000000; /* Two clock ticks. */
 static timer_t g_timer;
 static int g_prio;
 
+/* Deadline-aware speed limit: the less time the AI leaves, the smaller the step it may take. */
+static uint64_t g_speed_full_ns = 20000000, g_slack_avg_ns = 20000000;
+static uint32_t g_speed_floor = 200;
+static int g_speed_on = 1;
+
+/* Exam mode: one candidate connection, scored every frame, never commanded. */
+static int g_cand_scoid = -1, g_cand_served, g_drv_moved;
+static rcvid_t g_cand_rcvid = -1;
+static dg_pose g_cand_pose, g_drv_req;
+
 /* One-shot at the next frame's absolute boundary. A periodic timer keeps any phase error
    it picks up from a stall forever, this one starts clean every frame. */
 static void arm_next(uint64_t frame) {
@@ -69,7 +79,16 @@ static int command(uint64_t frame, dg_cmd_kind kind, const dg_pose *pose) {
     return 0;
 }
 
+static void set_speed(void) {
+    uint32_t p = g_speed_on ? dg_speed_permille(g_slack_avg_ns, g_guard_ns, g_speed_full_ns, g_speed_floor) : 1000;
+    atomic_store(&g_log->speed_permille, p);
+    atomic_store(&g_log->slack_avg_ns, g_slack_avg_ns);
+}
+
 static void issue_fallback(uint64_t frame) {
+    /* A missed frame means the AI is in trouble: restart from the slowest speed. */
+    g_slack_avg_ns = 0;
+    set_speed();
     dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);
     g_consecutive++;
     command(frame, kind, &g_last);
@@ -82,7 +101,7 @@ static void issue_fallback(uint64_t frame) {
 }
 
 static void reply_frame(rcvid_t rcvid, uint64_t frame, uint32_t status) {
-    dg_reply r = {.frame = frame, .status = status};
+    dg_reply r = {.frame = frame, .status = status, .obs = g_last};
     MsgReply(rcvid, EOK, &r, sizeof r); /* The client may be gone already, that is fine. */
 }
 
@@ -100,12 +119,25 @@ static void on_tick(void) {
             arm_next(g_frame);
             return;
         }
+        /* Score the candidate on the frame that just closed. */
+        if (g_cand_scoid != -1) {
+            atomic_fetch_add(&g_log->exam_frames, 1);
+            if (!g_cand_served) {
+                atomic_fetch_add(&g_log->exam_missed, 1);
+            } else if (g_drv_moved) {
+                atomic_fetch_add(&g_log->exam_div_sum, dg_pose_distance(&g_cand_pose, &g_drv_req));
+                atomic_fetch_add(&g_log->exam_scored, 1);
+            }
+            if (k > g_frame + 1) atomic_fetch_add(&g_log->exam_missed, k - g_frame - 1);
+        }
         /* Normally one frame. More means the supervisor itself overran, and each
            extra fallback is then logged late and counted against us. */
         for (uint64_t f = g_frame; f < k; f++) {
             if (!(f == g_frame && g_served)) issue_fallback(f);
         }
     }
+    g_cand_served = 0;
+    g_drv_moved = 0;
     g_frame = k;
     g_served = 0;
     atomic_store(&g_log->current_frame, k);
@@ -113,6 +145,34 @@ static void on_tick(void) {
     if (g_pending_rcvid != -1) {
         reply_frame(g_pending_rcvid, k, DG_ST_OK);
         g_pending_rcvid = -1;
+    }
+    if (g_cand_rcvid != -1) {
+        reply_frame(g_cand_rcvid, k, DG_ST_OK);
+        g_cand_rcvid = -1;
+    }
+}
+
+/* The candidate's move is checked and scored, and never reaches the actuator. */
+static void on_candidate(rcvid_t rcvid, const dg_msg *m) {
+    switch (dg_classify(1, g_frame, m->frame, g_cand_served)) {
+    case DG_ACCEPT:
+        if (!dg_action_in_time(g_log->t0_ns, g_log->period_ns, g_frame, g_guard_ns, dg_now_ns())) {
+            reply_frame(rcvid, g_frame, DG_ST_REJECTED); /* Counted as missed at the tick. */
+            return;
+        }
+        if (!dg_envelope_ok(&g_env, &g_last, &m->pose)) atomic_fetch_add(&g_log->exam_out_of_env, 1);
+        g_cand_pose = m->pose;
+        g_log->cand_pose = m->pose;
+        g_cand_served = 1;
+        g_cand_rcvid = rcvid;
+        return;
+    case DG_STALE:
+        atomic_fetch_add(&g_log->exam_stale, 1);
+        reply_frame(rcvid, g_frame, DG_ST_STALE);
+        return;
+    default:
+        reply_frame(rcvid, g_frame, DG_ST_REJECTED);
+        return;
     }
 }
 
@@ -123,6 +183,10 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
     /* The timer pulse lands up to one clock tick after the boundary. An action arriving
        in that gap is already past its deadline, so close the frame before judging it. */
     if (g_started && dg_now_ns() >= dg_deadline_ns(g_log->t0_ns, g_log->period_ns, g_frame)) on_tick();
+    if (scoid == g_cand_scoid) {
+        on_candidate(rcvid, m);
+        return;
+    }
     switch (dg_classify(scoid == g_client_scoid, g_frame, m->frame, g_served)) {
     case DG_ACCEPT: {
         if (!dg_action_in_time(g_log->t0_ns, g_log->period_ns, g_frame, g_guard_ns, dg_now_ns())) {
@@ -132,11 +196,19 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
             reply_frame(rcvid, g_frame, DG_ST_REJECTED);
             return;
         }
-        dg_pose out;
-        if (dg_envelope_apply(&g_env, &g_last, &m->pose, &out) > 0) {
+        uint64_t now = dg_now_ns();
+        uint64_t slack = dg_deadline_ns(g_log->t0_ns, g_log->period_ns, g_frame) - now;
+        g_slack_avg_ns = (3 * g_slack_avg_ns + slack) / 4;
+        set_speed();
+        dg_pose bounded, out;
+        if (dg_envelope_apply(&g_env, &g_last, &m->pose, &bounded) > 0) {
             atomic_fetch_add(&g_log->clamped, 1);
-            log_event(DG_EV_CLAMPED, DG_CMD_AI, m->frame, 0, dg_now_ns());
+            log_event(DG_EV_CLAMPED, DG_CMD_AI, m->frame, 0, now);
         }
+        if (dg_envelope_apply_scaled(&g_env, &g_last, &bounded, &out, (uint32_t)atomic_load(&g_log->speed_permille)) > 0)
+            atomic_fetch_add(&g_log->speed_limited, 1);
+        g_drv_req = bounded;
+        g_drv_moved = 1;
         if (command(g_frame, DG_CMD_AI, &out) == 0) {
             g_last = out;
             g_served = 1;
@@ -171,15 +243,16 @@ static int parse_int(const char *s) {
 int main(int argc, char **argv) {
     long period_ms = 33;
     int prio = 100, cpu = 1, opt;
-    while ((opt = getopt(argc, argv, "p:P:c:s:g:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:")) != -1) {
         switch (opt) {
         case 'p': period_ms = parse_int(optarg); break;
         case 'P': prio = parse_int(optarg); break;
         case 'c': cpu = parse_int(optarg); break;
         case 's': g_stop_after = (uint32_t)parse_int(optarg); break;
         case 'g': g_guard_ns = (uint64_t)parse_int(optarg) * 1000000ull; break;
+        case 'v': g_speed_on = parse_int(optarg) != 0; break;
         default:
-            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms]\n");
+            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit]\n");
             return 2;
         }
     }
@@ -215,6 +288,7 @@ int main(int argc, char **argv) {
     g_log->period_ns = period_ns;
     g_log->t0_ns = t0;
     g_log->pid = (uint64_t)getpid();
+    set_speed();
     struct itimerspec its = {.it_value = {(time_t)(t0 / 1000000000ull), (long)(t0 % 1000000000ull)}};
     if (timer_settime(g_timer, TIMER_ABSTIME, &its, NULL) == -1) { perror("timer_settime"); return 1; }
     atomic_store(&g_log->ready, 1);
@@ -236,6 +310,7 @@ int main(int argc, char **argv) {
             case _PULSE_CODE_UNBLOCK:
                 /* A client died or was signalled while reply-blocked. Let it go. */
                 if ((rcvid_t)rx.pulse.value.sival_long == g_pending_rcvid) g_pending_rcvid = -1;
+                if ((rcvid_t)rx.pulse.value.sival_long == g_cand_rcvid) g_cand_rcvid = -1;
                 MsgError((rcvid_t)rx.pulse.value.sival_long, EINTR);
                 break;
             case _PULSE_CODE_DISCONNECT:
@@ -246,6 +321,11 @@ int main(int argc, char **argv) {
                 /* Only the connection that said hello loses trust: a replacement's hello
                    can get here before the old client's disconnect. */
                 if (rx.pulse.scoid == g_client_scoid) g_client_scoid = -1;
+                if (rx.pulse.scoid == g_cand_scoid) {
+                    g_cand_scoid = -1;
+                    g_cand_rcvid = -1;
+                    atomic_store(&g_log->exam_active, 0);
+                }
                 ConnectDetach(rx.pulse.scoid);
                 break;
             default:
@@ -257,8 +337,31 @@ int main(int argc, char **argv) {
             MsgReply(rcvid, EOK, NULL, 0); /* name_open() handshake */
             continue;
         }
+        if (rx.type == DG_MSG_HELLO && rx.msg.subtype == DG_ROLE_CANDIDATE) {
+            if (info.scoid == g_cand_scoid) {
+                reply_frame(rcvid, g_frame, DG_ST_OK); /* The same candidate resyncing, same exam. */
+                continue;
+            }
+            /* A new exam. Counters start from zero. It never becomes the driver. */
+            g_cand_scoid = info.scoid;
+            g_cand_served = 0;
+            atomic_store(&g_log->exam_frames, 0);
+            atomic_store(&g_log->exam_missed, 0);
+            atomic_store(&g_log->exam_out_of_env, 0);
+            atomic_store(&g_log->exam_div_sum, 0);
+            atomic_store(&g_log->exam_scored, 0);
+            atomic_store(&g_log->exam_stale, 0);
+            atomic_fetch_add(&g_log->exam_count, 1);
+            atomic_store(&g_log->exam_active, 1);
+            reply_frame(rcvid, g_frame, DG_ST_OK);
+            continue;
+        }
         if (rx.type == DG_MSG_HELLO) {
             /* A clean first message. Only now will this client's actions count. */
+            if (info.scoid == g_cand_scoid) {
+                reply_frame(rcvid, g_frame, DG_ST_OK); /* A candidate resyncing stays a candidate. */
+                continue;
+            }
             g_client_scoid = info.scoid;
             atomic_fetch_add(&g_log->hellos, 1);
             reply_frame(rcvid, g_frame, DG_ST_OK);

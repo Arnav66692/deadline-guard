@@ -12,17 +12,38 @@
 #include "dg_proto.h"
 
 /* Live faults for the operator console: SIGUSR1 makes the next answer late, SIGUSR2 makes it wild. */
-static volatile sig_atomic_t g_late_once, g_bad_once;
+static volatile sig_atomic_t g_late_once, g_bad_once, g_slow;
 static void on_usr(int sig) {
     if (sig == SIGUSR1) g_late_once = 1;
-    else g_bad_once = 1;
+    else if (sig == SIGUSR2) g_bad_once = 1;
+    else g_slow = !g_slow; /* SIGHUP: think slowly (--slow-ms, 25 by default) until toggled back */
+}
+
+/* Where the arm should be at a frame: a triangle wave between -amp and amp. */
+static int32_t target_at(uint64_t frame, int32_t step, int32_t amp) {
+    uint64_t period = 4ull * (uint64_t)amp;
+    uint64_t t = (frame * (uint64_t)step) % period;
+    return t < 2ull * (uint64_t)amp ? (int32_t)t - amp : 3 * amp - (int32_t)t;
+}
+
+/* The move for a frame, from the frame number and what the supervisor says the arm is doing.
+   Two copies given the same frame and observation make the same move. */
+static void plan_move(uint64_t frame, const dg_pose *obs, int32_t step, int32_t amp, dg_pose *out) {
+    int32_t target = target_at(frame, step, amp);
+    for (int j = 0; j < DG_JOINTS; j++) {
+        int32_t d = target - obs->joint[j];
+        if (d > step) d = step;
+        if (d < -step) d = -step;
+        out->joint[j] = obs->joint[j] + d;
+    }
 }
 
 static void usage(void) {
     fprintf(stderr,
             "usage: dg_policy [--prio N] [--cpu N] [--work-ms N] [--pid-file F]\n"
             "  [--crash-after N] [--hang-after N] [--late-every K --late-ms X]\n"
-            "  [--bad-every K] [--hog] [--try-actuator N]\n");
+            "  [--bad-every K] [--hog] [--try-actuator N]\n"
+            "  [--role driver|candidate] [--step N] [--amp N] [--drift N] [--slow-ms N]\n");
 }
 
 /* Spins forever at this process's priority. Used as the CPU-hog fault. */
@@ -52,14 +73,17 @@ static int try_actuator(long n) {
 int main(int argc, char **argv) {
     long prio = 10, cpu = -1, work_ms = 5, crash_after = 0, hang_after = 0;
     long late_every = 0, late_ms = 0, bad_every = 0, try_n = 0;
-    int do_hog = 0;
+    long step = 45, amp = 900, drift = 0, slow_ms = 25;
+    int do_hog = 0, role = DG_ROLE_DRIVER;
     const char *pid_file = NULL;
 
     static struct option opts[] = {
         {"prio", 1, 0, 'P'},        {"cpu", 1, 0, 'c'},      {"work-ms", 1, 0, 'w'},
         {"crash-after", 1, 0, 'C'}, {"hang-after", 1, 0, 'H'}, {"late-every", 1, 0, 'l'},
         {"late-ms", 1, 0, 'L'},     {"bad-every", 1, 0, 'b'}, {"hog", 0, 0, 'g'},
-        {"try-actuator", 1, 0, 't'}, {"pid-file", 1, 0, 'f'}, {0, 0, 0, 0}};
+        {"try-actuator", 1, 0, 't'}, {"pid-file", 1, 0, 'f'}, {"role", 1, 0, 'r'},
+        {"step", 1, 0, 's'},        {"amp", 1, 0, 'a'},      {"drift", 1, 0, 'd'}, {"slow-ms", 1, 0, 'S'},
+        {0, 0, 0, 0}};
     int o;
     while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
         switch (o) {
@@ -74,6 +98,11 @@ int main(int argc, char **argv) {
         case 'g': do_hog = 1; break;
         case 't': try_n = strtol(optarg, NULL, 10); break;
         case 'f': pid_file = optarg; break;
+        case 'r': role = strcmp(optarg, "candidate") == 0 ? DG_ROLE_CANDIDATE : DG_ROLE_DRIVER; break;
+        case 's': step = strtol(optarg, NULL, 10); break;
+        case 'a': amp = strtol(optarg, NULL, 10); break;
+        case 'd': drift = strtol(optarg, NULL, 10); break;
+        case 'S': slow_ms = strtol(optarg, NULL, 10); break;
         default: usage(); return 2;
         }
     }
@@ -93,11 +122,13 @@ int main(int argc, char **argv) {
 
     signal(SIGUSR1, on_usr);
     signal(SIGUSR2, on_usr);
+    signal(SIGHUP, on_usr);
     /* Console signals wait until a send finishes, so they never cut a frame short. */
     sigset_t console_sigs;
     sigemptyset(&console_sigs);
     sigaddset(&console_sigs, SIGUSR1);
     sigaddset(&console_sigs, SIGUSR2);
+    sigaddset(&console_sigs, SIGHUP);
 
     int coid = -1;
     for (int i = 0; i < 500 && coid == -1; i++) {
@@ -109,28 +140,30 @@ int main(int argc, char **argv) {
     dg_msg m;
     memset(&m, 0, sizeof m);
     m.type = DG_MSG_HELLO;
+    m.subtype = (uint16_t)role;
     dg_reply r;
     if (MsgSend(coid, &m, sizeof m, &r, sizeof r) == -1) { perror("hello"); return 1; }
 
-    int32_t pos = 0, dir = 10;
+    long drifted = 0;
     long accepted = 0; /* A late answer gets discarded, so count what the supervisor took. */
     for (long n = 1;; n++) {
         if (crash_after && accepted >= crash_after) abort();
         if (hang_after && accepted >= hang_after) {
             for (;;) pause();
         }
-        dg_sleep_ms(work_ms);
+        dg_sleep_ms(g_slow ? slow_ms : work_ms);
         if (late_every && n % late_every == 0) dg_sleep_ms(late_ms);
         if (g_late_once) {
             g_late_once = 0;
             dg_sleep_ms(50);
         }
 
-        pos += dir;
-        if (pos >= 500 || pos <= -500) dir = -dir;
         m.type = DG_MSG_ACTION;
+        m.subtype = 0;
         m.frame = r.frame;
-        for (int j = 0; j < DG_JOINTS; j++) m.pose.joint[j] = pos;
+        plan_move(r.frame, &r.obs, (int32_t)step, (int32_t)amp, &m.pose);
+        drifted += drift; /* A slowly worsening model: each move a little further off. */
+        for (int j = 0; j < DG_JOINTS; j++) m.pose.joint[j] += (int32_t)drifted;
         if ((bad_every && n % bad_every == 0) || g_bad_once) {
             g_bad_once = 0;
             m.pose.joint[0] = 2000000000; /* Way out of the envelope. */
@@ -150,6 +183,7 @@ int main(int argc, char **argv) {
             dg_msg hello;
             memset(&hello, 0, sizeof hello);
             hello.type = DG_MSG_HELLO;
+            hello.subtype = (uint16_t)role;
             if (MsgSend(coid, &hello, sizeof hello, &r, sizeof r) == -1) {
                 perror("hello");
                 return 1;

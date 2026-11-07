@@ -7,8 +7,8 @@ SRC = (ROOT / "src/dg_supervisor.c").read_text()
 
 MUTANTS = {
     # Bad actions go straight through to the actuator. Expect: bad stage fails on envelope.
-    "no_clamp": ("if (dg_envelope_apply(&g_env, &g_last, &m->pose, &out) > 0) {",
-                 "out = m->pose;\n        if (0) {"),
+    "no_clamp": ("if (command(g_frame, DG_CMD_AI, &out) == 0) {",
+                 "if (command(g_frame, DG_CMD_AI, &m->pose) == 0) {"),
     # A missed frame gets no command at all. Expect: kill stage fails on no_fallback and missing.
     "no_fallback": ("    dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);\n",
                     "    return;\n    dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);\n"),

@@ -47,6 +47,35 @@ int main(void) {
     CHECK(dg_classify(1, 5, 4, 0) == DG_STALE);
     CHECK(dg_classify(1, 5, 6, 0) == DG_FUTURE);
 
+    /* Deadline-aware speed limit. */
+    CHECK(dg_speed_permille(25, 2, 20, 200) == 1000);
+    CHECK(dg_speed_permille(20, 2, 20, 200) == 1000);
+    CHECK(dg_speed_permille(2, 2, 20, 200) == 200);
+    CHECK(dg_speed_permille(0, 2, 20, 200) == 200);
+    CHECK(dg_speed_permille(11, 2, 20, 200) == 600);
+    dg_pose fast = {{40, 40, 40, 40}}, slow;
+    CHECK(dg_envelope_apply_scaled(&env, &last, &fast, &slow, 500) == 4);
+    CHECK(slow.joint[0] == 25);
+    CHECK(dg_envelope_apply_scaled(&env, &last, &fast, &slow, 1000) == 0);
+    CHECK(dg_envelope_apply_scaled(&env, &last, &fast, &slow, 0) == 4 && slow.joint[0] == 1);
+
+    /* Exam verdicts. */
+    dg_pose p1 = {{0, 10, -10, 4}}, p2 = {{4, 10, -6, 0}};
+    CHECK(dg_pose_distance(&p1, &p2) == 3);
+    dg_exam_rules rules;
+    dg_exam_rules_default(&rules);
+    char why[128];
+    dg_exam_stats st = {299, 0, 0, 0, 299};
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_RUNNING);
+    st = (dg_exam_stats){300, 3, 0, 300 * 10, 300};
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_PASS);
+    st = (dg_exam_stats){300, 4, 0, 0, 300};
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
+    st = (dg_exam_stats){300, 0, 1, 300 * 51, 300};
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
+    CHECK(why[0] && why[0] == 'm');
+    printf("exam fail reasons: %s\n", why);
+
     printf(fails ? "core tests FAILED (%d)\n" : "core tests OK\n", fails);
     return fails != 0;
 }

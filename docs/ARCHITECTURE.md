@@ -10,6 +10,14 @@ Time is cut into frames of P = 33 ms. Frame k runs from t0 + kP to t0 + (k+1)P.
 4. A move arriving for an old frame is stale and dropped. A move arriving within 2 ms of the deadline (the guard band) is refused, and the frame gets its fallback instead. A move outside the envelope is clamped (`dg_envelope_apply`).
 5. Accepted moves go straight to the actuator with `write()` on `/dev/dg_arm0`.
 
+## Deadline-aware speed limit
+
+On every accepted move the supervisor records the slack, the time left before the frame's deadline, and keeps a running average (`g_slack_avg_ns`, weight 1/4 for the newest). `dg_speed_permille` turns it into an allowed fraction of the max step: 100% at 20 ms or more, 20% at the 2 ms guard band, linear in between. A missed frame sets the average to zero. The move is first clamped to the envelope, then to the scaled step (`dg_envelope_apply_scaled`). Turn it off with `dg_supervisor -v 0`.
+
+## Exam mode
+
+A client whose hello carries `DG_ROLE_CANDIDATE` becomes the examinee (`on_candidate`). It is reply-blocked and released each frame exactly like the driver, with the same frame number and the same observation, the pose last commanded at the actuator. Its move is checked against the envelope from that observation and stored. It is never written to the actuator. At each tick the supervisor scores the frame that closed: missed if no on-time move, otherwise the distance from the driver's move for the same frame (`dg_pose_distance`). `dg_exam_verdict` applies the rules. A new candidate hello starts a fresh exam.
+
 ## Trust
 
 - The supervisor only accepts moves from the connection that sent a clean hello first. When that connection disconnects, trust goes with it. A restarted AI has to say hello again.
