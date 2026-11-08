@@ -669,6 +669,34 @@ static void run_exam_nn(long runs) {
     printf("exam-nn reported: v1 passed %ld/%ld, v2 passed %ld/%ld\n", passes[0], runs, passes[1], runs);
 }
 
+/* Diagnosis of candidate misses (p2/NN-POLICY-PREREG.md): instant v1 against v1 with a 5 ms think,
+   with the supervisor's own stall counters for the same window. Reported, not scored. */
+static void run_exam_diag(long runs) {
+    uint64_t base = sup_counter(&S->ai_cmds);
+    pid_t driver = spawn_prog("dg_policy", NULL, g_on_policy);
+    if (!wait_ai(base, 5, 5000)) fprintf(stderr, "exam: driver never healthy\n");
+    static const char *instant[] = {"--role", "candidate", "--nn", "1", NULL};
+    static const char *think5[] = {"--role", "candidate", "--nn", "1", "--nn-think-ms", "5", NULL};
+    for (long i = 0; i < runs; i++) {
+        for (int b = 0; b < 2; b++) {
+            char why[160];
+            dg_exam_stats st = {0};
+            uint64_t fb0 = sup_counter(&S->fallbacks), sk0 = sup_counter(&S->frames_skipped);
+            uint64_t tl0 = sup_counter(&S->ticks_late_5ms);
+            int res = one_exam(b ? think5 : instant, why, sizeof why, &st);
+            printf("exam-diag %ld %-7s %s: missed %llu stale %llu | driver fallbacks %llu, frames skipped %llu, "
+                   "ticks over 5 ms late %llu\n",
+                   i, b ? "think5" : "instant", res == DG_EXAM_PASS ? "PASS" : res == DG_EXAM_FAIL ? "FAIL" : "NO RESULT",
+                   (unsigned long long)st.missed, (unsigned long long)sup_counter(&S->exam_stale),
+                   (unsigned long long)(sup_counter(&S->fallbacks) - fb0),
+                   (unsigned long long)(sup_counter(&S->frames_skipped) - sk0),
+                   (unsigned long long)(sup_counter(&S->ticks_late_5ms) - tl0));
+            fflush(stdout);
+        }
+    }
+    reap(driver);
+}
+
 /* Subtle candidates: each must get the verdict written down before the run (p2/MODES-PILOT.md). */
 static void run_exam_subtle(long runs, int *all_ok) {
     uint64_t base = sup_counter(&S->ai_cmds);
@@ -831,6 +859,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "speed")) run_speed(trials, &all_ok);
         else if (!strcmp(f, "drive")) run_drive(trials, &all_ok);
         else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
+        else if (!strcmp(f, "exam-diag")) run_exam_diag(trials);
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }
     }

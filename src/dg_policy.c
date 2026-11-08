@@ -46,7 +46,7 @@ static void usage(void) {
             "  [--crash-after N] [--hang-after N] [--late-every K --late-ms X]\n"
             "  [--bad-every K] [--hog] [--try-actuator N]\n"
             "  [--role driver|candidate] [--step N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n"
-            "  [--nn 1|2] [--goal-seed N] [--stats-every N]\n");
+            "  [--nn 1|2] [--goal-seed N] [--stats-every N] [--nn-think-ms N]\n");
 }
 
 static int cmp_u64(const void *a, const void *b) {
@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
     long prio = 10, cpu = -1, work_ms = 5, crash_after = 0, hang_after = 0;
     long late_every = 0, late_ms = 0, bad_every = 0, try_n = 0;
     long step = 45, amp = 900, drift = 0, slow_ms = 25, bias = 0;
-    long nn = 0, goal_seed = 1, stats_every = 1000;
+    long nn = 0, goal_seed = 1, stats_every = 1000, nn_think_ms = 0;
     int do_hog = 0, role = DG_ROLE_DRIVER;
     const char *pid_file = NULL;
 
@@ -101,7 +101,7 @@ int main(int argc, char **argv) {
         {"try-actuator", 1, 0, 't'}, {"pid-file", 1, 0, 'f'}, {"role", 1, 0, 'r'},
         {"step", 1, 0, 's'},        {"amp", 1, 0, 'a'},      {"drift", 1, 0, 'd'}, {"slow-ms", 1, 0, 'S'},
         {"bias", 1, 0, 'B'},        {"nn", 1, 0, 'n'},       {"goal-seed", 1, 0, 'G'},
-        {"stats-every", 1, 0, 'E'}, {0, 0, 0, 0}};
+        {"stats-every", 1, 0, 'E'}, {"nn-think-ms", 1, 0, 'K'}, {0, 0, 0, 0}};
     int o;
     while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
         switch (o) {
@@ -125,6 +125,7 @@ int main(int argc, char **argv) {
         case 'n': nn = strtol(optarg, NULL, 10); break;
         case 'G': goal_seed = strtol(optarg, NULL, 10); break;
         case 'E': stats_every = strtol(optarg, NULL, 10); break;
+        case 'K': nn_think_ms = strtol(optarg, NULL, 10); break;
         default: usage(); return 2;
         }
     }
@@ -181,7 +182,7 @@ int main(int argc, char **argv) {
             for (;;) pause();
         }
         /* The scripted AI fakes its thinking with a sleep. The network's real compute is its thinking. */
-        long think_ms = g_slow ? slow_ms : (nn ? 0 : work_ms);
+        long think_ms = g_slow ? slow_ms : (nn ? nn_think_ms : work_ms);
         if (think_ms) dg_sleep_ms(think_ms);
         if (late_every && n % late_every == 0) dg_sleep_ms(late_ms);
         if (g_late_once) {
