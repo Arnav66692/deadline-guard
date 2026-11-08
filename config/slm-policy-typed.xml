@@ -2,7 +2,7 @@
 <SLM:system>
   <SLM:component name="dg-policy">
     <SLM:command>/tmp/dg/dg_policy</SLM:command>
-    <SLM:args>--pid-file /tmp/dg/policy.pid --slow-ms 18</SLM:args>
+    <SLM:args>--pid-file /tmp/dg/policy.pid --slow-ms 18 --nn 1</SLM:args>
     <SLM:type>dg_policy_t</SLM:type>
     <SLM:repair backoff="1">restart</SLM:repair>
     <SLM:stop stop="signal" timeout="3">SIGTERM</SLM:stop>

@@ -1,5 +1,6 @@
 /*
- * dg_policy: stands in for the AI. A real model would sit where work() is.
+ * dg_policy: the AI. By default a scripted stand-in. With --nn it runs the small learned
+ * network from nn/train.py (src/dg_nn.c) instead.
  * Flags make it fail on purpose, so the supervisor can be tested against each fault.
  */
 #include <errno.h>
@@ -10,6 +11,7 @@
 #include <sys/dispatch.h>
 #include "dg_os.h"
 #include "dg_proto.h"
+#include "dg_nn.h"
 
 /* Live faults for the operator console: SIGUSR1 makes the next answer late, SIGUSR2 makes it wild. */
 static volatile sig_atomic_t g_late_once, g_bad_once, g_slow;
@@ -43,7 +45,21 @@ static void usage(void) {
             "usage: dg_policy [--prio N] [--cpu N] [--work-ms N] [--pid-file F]\n"
             "  [--crash-after N] [--hang-after N] [--late-every K --late-ms X]\n"
             "  [--bad-every K] [--hog] [--try-actuator N]\n"
-            "  [--role driver|candidate] [--step N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n");
+            "  [--role driver|candidate] [--step N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n"
+            "  [--nn 1|2] [--goal-seed N] [--stats-every N]\n");
+}
+
+static int cmp_u64(const void *a, const void *b) {
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* Prints p50, p99 and max of the network's inference times, then starts a new batch. */
+static void print_stats(int version, uint64_t *ns, long n) {
+    qsort(ns, (size_t)n, sizeof *ns, cmp_u64);
+    printf("nn v%d inference over %ld frames: p50 %llu ns, p99 %llu ns, max %llu ns\n", version, n,
+           (unsigned long long)ns[n / 2], (unsigned long long)ns[(n * 99) / 100], (unsigned long long)ns[n - 1]);
+    fflush(stdout);
 }
 
 /* Spins forever at this process's priority. Used as the CPU-hog fault. */
@@ -74,6 +90,7 @@ int main(int argc, char **argv) {
     long prio = 10, cpu = -1, work_ms = 5, crash_after = 0, hang_after = 0;
     long late_every = 0, late_ms = 0, bad_every = 0, try_n = 0;
     long step = 45, amp = 900, drift = 0, slow_ms = 25, bias = 0;
+    long nn = 0, goal_seed = 1, stats_every = 1000;
     int do_hog = 0, role = DG_ROLE_DRIVER;
     const char *pid_file = NULL;
 
@@ -83,7 +100,8 @@ int main(int argc, char **argv) {
         {"late-ms", 1, 0, 'L'},     {"bad-every", 1, 0, 'b'}, {"hog", 0, 0, 'g'},
         {"try-actuator", 1, 0, 't'}, {"pid-file", 1, 0, 'f'}, {"role", 1, 0, 'r'},
         {"step", 1, 0, 's'},        {"amp", 1, 0, 'a'},      {"drift", 1, 0, 'd'}, {"slow-ms", 1, 0, 'S'},
-        {"bias", 1, 0, 'B'},        {0, 0, 0, 0}};
+        {"bias", 1, 0, 'B'},        {"nn", 1, 0, 'n'},       {"goal-seed", 1, 0, 'G'},
+        {"stats-every", 1, 0, 'E'}, {0, 0, 0, 0}};
     int o;
     while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
         switch (o) {
@@ -104,9 +122,19 @@ int main(int argc, char **argv) {
         case 'd': drift = strtol(optarg, NULL, 10); break;
         case 'S': slow_ms = strtol(optarg, NULL, 10); break;
         case 'B': bias = strtol(optarg, NULL, 10); break;
+        case 'n': nn = strtol(optarg, NULL, 10); break;
+        case 'G': goal_seed = strtol(optarg, NULL, 10); break;
+        case 'E': stats_every = strtol(optarg, NULL, 10); break;
         default: usage(); return 2;
         }
     }
+    if (nn < 0 || nn > 2 || stats_every < 1) {
+        usage();
+        return 2;
+    }
+    uint64_t *infer_ns = nn ? calloc((size_t)stats_every, sizeof *infer_ns) : NULL;
+    if (nn && !infer_ns) { perror("calloc"); return 1; }
+    long infer_n = 0;
 
     dg_pin_cpu((int)cpu);
     dg_set_rt(SCHED_RR, (int)prio);
@@ -152,7 +180,9 @@ int main(int argc, char **argv) {
         if (hang_after && accepted >= hang_after) {
             for (;;) pause();
         }
-        dg_sleep_ms(g_slow ? slow_ms : work_ms);
+        /* The scripted AI fakes its thinking with a sleep. The network's real compute is its thinking. */
+        long think_ms = g_slow ? slow_ms : (nn ? 0 : work_ms);
+        if (think_ms) dg_sleep_ms(think_ms);
         if (late_every && n % late_every == 0) dg_sleep_ms(late_ms);
         if (g_late_once) {
             g_late_once = 0;
@@ -162,7 +192,20 @@ int main(int argc, char **argv) {
         m.type = DG_MSG_ACTION;
         m.subtype = 0;
         m.frame = r.frame;
-        plan_move(r.frame, &r.obs, (int32_t)step, (int32_t)amp, &m.pose);
+        if (nn) {
+            uint64_t t0 = dg_now_ns();
+            int32_t goal[DG_JOINTS], move[DG_JOINTS];
+            dg_nn_goal((uint64_t)goal_seed, r.frame, goal);
+            dg_nn_move((int)nn, r.obs.joint, goal, move);
+            for (int j = 0; j < DG_JOINTS; j++) m.pose.joint[j] = r.obs.joint[j] + move[j];
+            infer_ns[infer_n++] = dg_now_ns() - t0;
+            if (infer_n == stats_every) {
+                print_stats((int)nn, infer_ns, infer_n);
+                infer_n = 0;
+            }
+        } else {
+            plan_move(r.frame, &r.obs, (int32_t)step, (int32_t)amp, &m.pose);
+        }
         drifted += drift; /* A slowly worsening model: each move a little further off. */
         for (int j = 0; j < DG_JOINTS; j++) m.pose.joint[j] += (int32_t)(drifted + bias);
         if ((bad_every && n % bad_every == 0) || g_bad_once) {

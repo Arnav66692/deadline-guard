@@ -19,7 +19,7 @@ OUT=/work/build/$ARCH
 mkdir -p "$OUT"
 CFLAGS="-V$VARIANT -std=gnu11 -O2 -g -Wall -Wextra -Werror -D_QNX_SOURCE -I/work/src"
 for prog in dg_supervisor dg_actuator dg_policy dg_torture dg_status; do
-  qcc $CFLAGS -o "$OUT/$prog" "/work/src/$prog.c" /work/src/dg_core.c
+  qcc $CFLAGS -o "$OUT/$prog" "/work/src/$prog.c" /work/src/dg_core.c /work/src/dg_nn.c -lm
 done
 file "$OUT/dg_supervisor"
 [ "$what" = bins ] && { echo "BINS OK ($ARCH)"; exit 0; }

@@ -28,6 +28,7 @@ static const char *g_bin = "/tmp/dg";
 static const char *g_out = "/tmp/dg/results";
 static const char *g_on_policy; /* secpol type for the policy, optional */
 static const char *g_on_supervisor; /* secpol type for a restarted supervisor, optional */
+static const char *g_policy_nn; /* --nn version for every dg_policy, optional (p2/NN-POLICY-PREREG.md) */
 
 typedef struct {
     const char *fault;
@@ -58,6 +59,11 @@ static pid_t spawn_prog(const char *prog, const char *const *args, const char *o
         argv[n++] = path;
     } else {
         argv[n++] = path;
+    }
+    /* Before the stage's own args, so a stage can still pick another version. */
+    if (g_policy_nn && !strcmp(prog, "dg_policy")) {
+        argv[n++] = "--nn";
+        argv[n++] = g_policy_nn;
     }
     for (int i = 0; args && args[i]; i++) argv[n++] = args[i];
     argv[n] = NULL;
@@ -605,6 +611,64 @@ static void run_exam(long runs, int *all_ok) {
     if (!ok) *all_ok = 0;
 }
 
+/* NN pilot bar 3 (p2/NN-POLICY-PREREG.md): one healthy driver for n frames, at most 1% fallbacks. */
+static void run_drive(long frames, int *all_ok) {
+    stage s;
+    marks m;
+    begin(&s, &m, "drive");
+    uint64_t base = sup_counter(&S->ai_cmds);
+    pid_t p = spawn_prog("dg_policy", NULL, g_on_policy);
+    if (!wait_ai(base, 1, 10000)) s.stalled = 1;
+    /* Count from the driver's first accepted frame, so its start-up isn't scored. */
+    s.frame_from = sup_counter(&S->last_ai_frame);
+    s.frame_to = s.frame_from + (uint64_t)frames - 1;
+    if (!wait_frame(s.frame_to + 3, (frames + 100) * 50)) s.stalled = 1;
+    reap(p);
+    coverage(&s, m.act_from);
+    long fallbacks = 0;
+    uint64_t act_to = atomic_load_explicit(&A->head, memory_order_acquire);
+    for (uint64_t i = m.act_from; i < act_to; i++) {
+        const dg_act_entry *e = &A->e[i % DG_RING];
+        if (e->cmd.pad & DG_ACT_WATCHDOG) continue;
+        if (e->cmd.frame >= s.frame_from && e->cmd.frame <= s.frame_to && e->cmd.kind != DG_CMD_AI) fallbacks++;
+    }
+    s.sup_late_fallbacks = sup_counter(&S->late_fallbacks) - m.late0;
+    s.sup_write_errors = sup_counter(&S->write_errors) - m.werr0;
+    int ok = !s.stalled && fallbacks <= frames / 100 && s.cov_missing == 0 && s.cov_duplicate == 0 && s.cov_late == 0 &&
+             s.cov_envelope == 0 && s.cov_watchdog == 0 && s.sup_late_fallbacks == 0 && s.sup_write_errors == 0;
+    printf("drive %s: %ld frames, fallbacks %ld (limit %ld), missing %ld dup %ld late %ld envelope %ld, watchdog %ld,%s "
+           "sup_late %llu\n",
+           ok ? "PASS" : "FAIL", frames, fallbacks, frames / 100, s.cov_missing, s.cov_duplicate, s.cov_late,
+           s.cov_envelope, s.cov_watchdog, s.stalled ? " STALLED," : "", (unsigned long long)s.sup_late_fallbacks);
+    fflush(stdout);
+    if (!ok) *all_ok = 0;
+}
+
+/* NN pilot, reported not scored: the v1 network as candidate against itself, and v2 against v1. */
+static void run_exam_nn(long runs) {
+    uint64_t base = sup_counter(&S->ai_cmds);
+    pid_t driver = spawn_prog("dg_policy", NULL, g_on_policy);
+    if (!wait_ai(base, 5, 5000)) fprintf(stderr, "exam: driver never healthy\n");
+    static const char *v1[] = {"--role", "candidate", "--nn", "1", NULL};
+    static const char *v2[] = {"--role", "candidate", "--nn", "2", NULL};
+    long passes[2] = {0, 0};
+    for (long i = 0; i < runs; i++) {
+        for (int b = 0; b < 2; b++) {
+            char why[160];
+            dg_exam_stats st = {0};
+            int res = one_exam(b ? v2 : v1, why, sizeof why, &st);
+            if (res == DG_EXAM_PASS) passes[b]++;
+            printf("exam-nn %ld %s %s: frames %llu missed %llu out_of_env %llu mean_div %llu%s%s\n", i, b ? "v2" : "v1",
+                   res == DG_EXAM_PASS ? "PASS" : res == DG_EXAM_FAIL ? "FAIL" : "NO RESULT",
+                   (unsigned long long)st.frames, (unsigned long long)st.missed, (unsigned long long)st.out_of_env,
+                   (unsigned long long)(st.scored ? st.div_sum / st.scored : 0), why[0] ? ", why: " : "", why);
+            fflush(stdout);
+        }
+    }
+    reap(driver);
+    printf("exam-nn reported: v1 passed %ld/%ld, v2 passed %ld/%ld\n", passes[0], runs, passes[1], runs);
+}
+
 /* Subtle candidates: each must get the verdict written down before the run (p2/MODES-PILOT.md). */
 static void run_exam_subtle(long runs, int *all_ok) {
     uint64_t base = sup_counter(&S->ai_cmds);
@@ -716,7 +780,7 @@ int main(int argc, char **argv) {
     int ncpu = 2;
     static struct option opts[] = {{"trials", 1, 0, 't'}, {"fault", 1, 0, 'f'},  {"bin", 1, 0, 'b'},
                                    {"out", 1, 0, 'o'},    {"ncpu", 1, 0, 'n'},   {"policy-type", 1, 0, 'T'},
-                                   {"supervisor-type", 1, 0, 'U'}, {0, 0, 0, 0}};
+                                   {"supervisor-type", 1, 0, 'U'}, {"policy-nn", 1, 0, 'N'}, {0, 0, 0, 0}};
     int o;
     while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
         switch (o) {
@@ -727,8 +791,9 @@ int main(int argc, char **argv) {
         case 'n': ncpu = (int)strtol(optarg, NULL, 10); break;
         case 'T': g_on_policy = optarg; break;
         case 'U': g_on_supervisor = optarg; break;
+        case 'N': g_policy_nn = optarg; break;
         default:
-            fprintf(stderr, "usage: dg_torture [--trials N] [--fault a,b] [--bin DIR] [--out DIR] [--ncpu N] [--policy-type T] [--supervisor-type T]\n");
+            fprintf(stderr, "usage: dg_torture [--trials N] [--fault a,b] [--bin DIR] [--out DIR] [--ncpu N] [--policy-type T] [--supervisor-type T] [--policy-nn 1|2]\n");
             return 2;
         }
     }
@@ -764,6 +829,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "exam")) run_exam(trials, &all_ok);
         else if (!strcmp(f, "exam-subtle")) run_exam_subtle(trials, &all_ok);
         else if (!strcmp(f, "speed")) run_speed(trials, &all_ok);
+        else if (!strcmp(f, "drive")) run_drive(trials, &all_ok);
+        else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }
     }

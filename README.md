@@ -2,7 +2,7 @@
 
 A supervisor prototype for QNX OS 8.0 that sits between an unreliable robot AI and the motors. The AI has to deliver every move before a 33 ms frame deadline, inside a safety envelope. If a move is missing, late or out of bounds, the supervisor sends HOLD, then STOP. The AI can't reach the motor driver directly, because a QNX security policy forbids it. If the supervisor itself dies, the motor driver stops on its own.
 
-Status: prototype. The AI is a stand-in that fails on command, and the actuator is simulated. It runs on QNX 8.0 in QEMU. Real-time performance on hardware and physical stopping are not established yet.
+Status: prototype. The AI is a small neural network (1,476 weights, trained on a laptop to reach goal poses, `nn/train.py`) that can also be made to fail on command, and the actuator is simulated. It runs on QNX 8.0 in QEMU. Real-time performance on hardware and physical stopping are not established yet.
 
 Built for the QNX Global Hackathon (Robotics & Medical).
 
@@ -25,7 +25,7 @@ Four programs, each its own QNX process:
 | `dg_status` | Read-only view of both logs for the operator console. |
 | `dg_supervisor` | The only process allowed to command the actuator. Top priority, pinned to its own CPU core, memory locked. Checks every move against the frame deadline and the envelope, and sends HOLD or STOP when a move is missing, late or out of bounds. |
 | `dg_actuator` | The motor driver, as a QNX resource manager at `/dev/dg_arm0`. Logs every command with its own timestamp, and stops by itself if the supervisor goes silent. |
-| `dg_policy` | A stand-in for the AI. Sends one move per frame, and can crash, hang, answer late, go out of bounds, hog the CPU, think slowly, drift, or try to bypass the supervisor, on command. Runs as the driver or as an exam candidate (`--role candidate`). |
+| `dg_policy` | The AI. With `--nn 1` a small neural network picks each move (`src/dg_nn.c`, weights from `nn/train.py`), without it a scripted stand-in does. Sends one move per frame, and can crash, hang, answer late, go out of bounds, hog the CPU, think slowly, drift, or try to bypass the supervisor, on command. Runs as the driver or as an exam candidate (`--role candidate`). |
 | `dg_torture` | Breaks the AI on purpose, many times per fault, and checks the guard held, from both the supervisor's log and the actuator's own log. |
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -69,6 +69,15 @@ TARGET_HOST=<board ip> TARGET_PORT=22 scripts/qnx.sh guard
 
 The console takes the same `TARGET_HOST`, `TARGET_PORT`, `TARGET_USER` and `TARGET_KEY` settings.
 
+### The neural network
+
+`nn/train.py` trains the network with numpy on any laptop and writes `src/dg_nn_weights.h`. It learns from a simple controller that moves each joint 30% of the way to a goal pose, capped at 45 units, and the goal changes every 60 frames. `nn/check_c.py` checks the C forward pass against numpy. Both versions are in the header: `--nn 1` is the main model, `--nn 2` is the same network trained on a quarter of the data. `dg_torture --policy-nn 1` runs every stage with the network driving.
+
+```bash
+python3 nn/train.py --out results/nn-run1
+python3 nn/check_c.py --run results/nn-run1
+```
+
 ## Operator console
 
 `scripts/demo.sh --secure` boots the enforced image, sets the actuator watchdog to 150 ms for QEMU (see Limits), starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. Buttons kill, freeze, delay, slow down or corrupt the AI, hog both CPUs, try the bypass, kill or restart the supervisor, and run an exam on a good or a bad candidate, with the candidate drawn as a dashed ghost arm.
@@ -93,6 +102,8 @@ cc -std=c11 -Isrc tests/test_core.c src/dg_core.c -o /tmp/dg_test_core && /tmp/d
 - QEMU is not a real-time platform. Timing behavior on real hardware is not established yet.
 - A fault is only visible at a frame deadline, so the time from the fault itself to the fallback can be up to about three frames, not one.
 - The envelope is hard-coded in `src/dg_core.c`.
+- The network is small and learned from a simple controller, so it is a real learned policy, not a large or frontier model. It answers in well under a millisecond, so the Slow thinking button still adds the delay on purpose.
+- The exam compares a candidate's moves to the driver's for the same observation. The second network (`--nn 2`) agrees with the first to within 1 unit, so in practice the exam can't tell them apart.
 - If the actuator process itself dies, nothing here stops the motors. Real hardware needs its own fail-safe for that.
 - In QEMU the emulated CPU sometimes stalls for longer than the 70 ms watchdog when the host is busy, and the actuator then stops on its own even though the supervisor is fine. That errs toward stopping. So the QEMU demo (`scripts/demo.sh`) runs the watchdog at 150 ms, while the tests keep 70 ms. Override with `DG_WD_MS`. On hardware the watchdog should be set from the supervisor's measured worst case.
 

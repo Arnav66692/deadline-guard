@@ -42,10 +42,10 @@ def actions(secure):
         "bypass": f"{as_ai}/tmp/dg/dg_policy --try-actuator 100",
         "slow_ai": f"kill -HUP {PID}; echo toggled",
         "exam_good": ("[ -f /tmp/dg/candidate.pid ] && kill -9 $(cat /tmp/dg/candidate.pid) 2>/dev/null; "
-                      f"cd /tmp/dg; nohup {as_ai}/tmp/dg/dg_policy --role candidate --pid-file /tmp/dg/candidate.pid "
+                      f"cd /tmp/dg; nohup {as_ai}/tmp/dg/dg_policy --role candidate --nn 1 --pid-file /tmp/dg/candidate.pid "
                       ">candidate.log 2>&1 </dev/null & echo exam started, good candidate"),
         "exam_bad": ("[ -f /tmp/dg/candidate.pid ] && kill -9 $(cat /tmp/dg/candidate.pid) 2>/dev/null; "
-                     f"cd /tmp/dg; nohup {as_ai}/tmp/dg/dg_policy --role candidate --late-every 20 --late-ms 50 --drift 5 "
+                     f"cd /tmp/dg; nohup {as_ai}/tmp/dg/dg_policy --role candidate --nn 1 --late-every 20 --late-ms 50 --drift 5 "
                      "--pid-file /tmp/dg/candidate.pid >candidate.log 2>&1 </dev/null & echo exam started, bad candidate"),
         "exam_end": "[ -f /tmp/dg/candidate.pid ] && kill -9 $(cat /tmp/dg/candidate.pid) 2>/dev/null; echo exam ended",
         "kill_supervisor": "slay -s SIGKILL -f dg_supervisor; echo killed",
