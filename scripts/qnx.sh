@@ -5,15 +5,19 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VM=$ROOT/build/${IMG:-vm}/output
-KEY=$ROOT/build/keys/id_ed25519
-PORT=2222
+KEY=${TARGET_KEY:-$ROOT/build/keys/id_ed25519}
+ARCH=${ARCH:-x86_64}
+# QEMU by default. For a real board: TARGET_HOST=<ip> TARGET_PORT=22 TARGET_USER=root ARCH=aarch64le
+HOST=${TARGET_HOST:-127.0.0.1}
+PORT=${TARGET_PORT:-2222}
+TUSER=${TARGET_USER:-root}
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5
           -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes -o LogLevel=ERROR)
-vm_ssh() { ssh "${SSH_OPTS[@]}" -p "$PORT" root@127.0.0.1 "$@"; }
+vm_ssh() { ssh "${SSH_OPTS[@]}" -p "$PORT" "$TUSER@$HOST" "$@"; }
 
 case "${1:-}" in
   bins|image|gen|secure|mutants)
-    docker run --rm --platform linux/amd64 -v qnx-home:/root -v "$ROOT":/work qnx-host bash /work/scripts/build-in-container.sh "$1" ;;
+    docker run --rm --platform linux/amd64 -e ARCH="$ARCH" -v qnx-home:/root -v "$ROOT":/work qnx-host bash /work/scripts/build-in-container.sh "$1" ;;
   start)
     "$0" stop >/dev/null 2>&1
     chmod 600 "$KEY"
@@ -31,7 +35,7 @@ case "${1:-}" in
   ssh) shift; vm_ssh "$@" ;;
   push)
     vm_ssh "mkdir -p /tmp/dg/results"
-    scp "${SSH_OPTS[@]}" -P "$PORT" "$ROOT"/build/x86_64/dg_* "$ROOT"/config/* root@127.0.0.1:/tmp/dg/ ;;
+    scp "${SSH_OPTS[@]}" -P "$PORT" "$ROOT"/build/"$ARCH"/dg_* "$ROOT"/config/* "$TUSER@$HOST":/tmp/dg/ ;;
   guard)
     # Fresh actuator and supervisor, detached so ssh doesn't wait on them. Old guest results are kept.
     # DG_WD_MS sets the actuator watchdog (default 70 ms).
@@ -44,6 +48,6 @@ case "${1:-}" in
     run=${2:?usage: qnx.sh fetch RUN_ID}
     [ -e "$ROOT/results/$run" ] && { echo "results/$run already exists, pick a new run id"; exit 1; }
     mkdir -p "$ROOT/results/$run"
-    scp "${SSH_OPTS[@]}" -P "$PORT" "root@127.0.0.1:/tmp/dg/results/$run/*" "$ROOT/results/$run/" ;;
+    scp "${SSH_OPTS[@]}" -P "$PORT" "$TUSER@$HOST:/tmp/dg/results/$run/*" "$ROOT/results/$run/" ;;
   *) sed -n 2,3p "$0"; exit 2 ;;
 esac

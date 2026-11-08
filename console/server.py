@@ -10,6 +10,7 @@ buttons into commands on the guest. Standard library only.
 """
 import argparse
 import json
+import os
 import pathlib
 import queue
 import subprocess
@@ -17,9 +18,12 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-KEY = ROOT / "build/keys/id_ed25519"
-SSH = ["ssh", "-i", str(KEY), "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-       "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=5", "root@127.0.0.1"]
+# QEMU by default. For a real board set TARGET_HOST, TARGET_PORT, TARGET_USER, TARGET_KEY (same as scripts/qnx.sh).
+KEY = os.environ.get("TARGET_KEY", str(ROOT / "build/keys/id_ed25519"))
+TARGET = f'{os.environ.get("TARGET_USER", "root")}@{os.environ.get("TARGET_HOST", "127.0.0.1")}'
+SSH = ["ssh", "-i", KEY, "-p", os.environ.get("TARGET_PORT", "2222"), "-o", "StrictHostKeyChecking=no",
+       "-o", "UserKnownHostsFile=/dev/null", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
+       "-o", "ServerAliveInterval=5", TARGET]
 PID = "$(cat /tmp/dg/policy.pid)"
 
 

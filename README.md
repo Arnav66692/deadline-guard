@@ -47,7 +47,7 @@ More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 You need QNX SDP 8.0 (free for non-commercial use through QNX Everywhere) on an x86_64 Linux host. On an Apple Silicon Mac it runs inside Docker. See [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
-Target: QNX OS 8.0, x86_64, in QEMU. Toolchain: `qcc -Vgcc_ntox86_64` from SDP 8.0.
+Target: QNX OS 8.0, x86_64, in QEMU. Toolchain: `qcc -Vgcc_ntox86_64` from SDP 8.0. An aarch64 build (`qcc -Vgcc_ntoaarch64le`) is there for a Raspberry Pi but hasn't been run on one yet.
 
 ```bash
 scripts/qnx.sh bins          # build with qcc
@@ -58,6 +58,16 @@ scripts/qnx.sh guard         # start actuator and supervisor
 scripts/qnx.sh ssh 'cd /tmp/dg && ./dg_torture --trials 100 --out /tmp/dg/results/run1'
 scripts/qnx.sh fetch run1
 ```
+
+On a Raspberry Pi 4 or 5 running QNX OS 8.0, build for ARM and point the same script at the board. Images and mutants are QEMU only.
+
+```bash
+ARCH=aarch64le scripts/qnx.sh bins
+TARGET_HOST=<board ip> TARGET_PORT=22 ARCH=aarch64le scripts/qnx.sh push
+TARGET_HOST=<board ip> TARGET_PORT=22 scripts/qnx.sh guard
+```
+
+The console takes the same `TARGET_HOST`, `TARGET_PORT`, `TARGET_USER` and `TARGET_KEY` settings.
 
 ## Operator console
 

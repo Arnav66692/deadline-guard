@@ -8,14 +8,22 @@
 set -euo pipefail
 source "$HOME/qnx800/qnxsdp-env.sh" >/dev/null
 what=${1:-bins}
-OUT=/work/build/x86_64
+# ARCH=x86_64 (QEMU, default) or ARCH=aarch64le (Raspberry Pi 4 or 5)
+ARCH=${ARCH:-x86_64}
+case "$ARCH" in
+  x86_64) VARIANT=gcc_ntox86_64 ;;
+  aarch64le) VARIANT=gcc_ntoaarch64le ;;
+  *) echo "unknown ARCH $ARCH"; exit 2 ;;
+esac
+OUT=/work/build/$ARCH
 mkdir -p "$OUT"
-CFLAGS="-Vgcc_ntox86_64 -std=gnu11 -O2 -g -Wall -Wextra -Werror -D_QNX_SOURCE -I/work/src"
+CFLAGS="-V$VARIANT -std=gnu11 -O2 -g -Wall -Wextra -Werror -D_QNX_SOURCE -I/work/src"
 for prog in dg_supervisor dg_actuator dg_policy dg_torture dg_status; do
   qcc $CFLAGS -o "$OUT/$prog" "/work/src/$prog.c" /work/src/dg_core.c
 done
 file "$OUT/dg_supervisor"
-[ "$what" = bins ] && { echo "BINS OK"; exit 0; }
+[ "$what" = bins ] && { echo "BINS OK ($ARCH)"; exit 0; }
+[ "$ARCH" = x86_64 ] || { echo "images and mutants are x86_64 QEMU only"; exit 2; }
 if [ "$what" = mutants ]; then
   for d in /work/build/mutants/*/; do
     qcc $CFLAGS -Wno-unused -Wno-unused-parameter -Wno-unused-but-set-variable -o "$d/dg_supervisor" "$d/dg_supervisor.c" /work/src/dg_core.c

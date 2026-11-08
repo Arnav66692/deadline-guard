@@ -270,6 +270,9 @@ static void run_stop_fault(const char *fault, long trials, int *all_ok) {
             inject = dg_now_ns();
             if (is_kill) kill(p, SIGKILL);
             found = find_fallback_after_last_ai(scan, 1000, &e);
+            /* A hang starts when the AI is released for its next frame and never answers. That
+               frame's start is exact in the supervisor's clock, so use it as the onset. */
+            if (!is_kill && found) inject = S->t0_ns + e.frame * S->period_ns;
         }
         score_trial(&s, &e, found, inject);
         reap(p);
