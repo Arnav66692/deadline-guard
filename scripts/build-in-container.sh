@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Runs inside the qnx-host container with the SDP on /root and this repo on /work.
+# Runs inside the qnx-host container with the SDP on /root and this repo on /work,
+# or directly on an x86_64 Linux host that has QNX SDP 8.0 installed (set QNX_SDP_ENV if it isn't ~/qnx800).
 #   build-in-container.sh bins    compile the programs with qcc
 #   build-in-container.sh image   also build a QNX 8.0 x86_64 QEMU image with ssh and the QNX tools we use
 #   build-in-container.sh mutants compile the deliberately broken supervisors from tests/make_mutants.py
 #   build-in-container.sh gen     image in unrestricted learning mode, to record a security policy
 #   build-in-container.sh secure  image that enforces config/secpol.pol
 set -euo pipefail
-source "$HOME/qnx800/qnxsdp-env.sh" >/dev/null
+source "${QNX_SDP_ENV:-$HOME/qnx800/qnxsdp-env.sh}" >/dev/null
+ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 what=${1:-bins}
 # ARCH=x86_64 (QEMU, default) or ARCH=aarch64le (Raspberry Pi 4 or 5)
 ARCH=${ARCH:-x86_64}
@@ -15,29 +17,30 @@ case "$ARCH" in
   aarch64le) VARIANT=gcc_ntoaarch64le ;;
   *) echo "unknown ARCH $ARCH"; exit 2 ;;
 esac
-OUT=/work/build/$ARCH
+OUT=$ROOT/build/$ARCH
 mkdir -p "$OUT"
-CFLAGS="-V$VARIANT -std=gnu11 -O2 -g -Wall -Wextra -Werror -D_QNX_SOURCE -I/work/src"
+CFLAGS="-V$VARIANT -std=gnu11 -O2 -g -Wall -Wextra -Werror -D_QNX_SOURCE -I$ROOT/src"
 for prog in dg_supervisor dg_actuator dg_policy dg_torture dg_status; do
-  qcc $CFLAGS -o "$OUT/$prog" "/work/src/$prog.c" /work/src/dg_core.c /work/src/dg_nn.c -lm
+  qcc $CFLAGS -o "$OUT/$prog" "$ROOT/src/$prog.c" $ROOT/src/dg_core.c $ROOT/src/dg_nn.c -lm
 done
+qcc -V >"$OUT/QCC_VERSION" 2>&1 || true
 file "$OUT/dg_supervisor"
 [ "$what" = bins ] && { echo "BINS OK ($ARCH)"; exit 0; }
 [ "$ARCH" = x86_64 ] || { echo "images and mutants are x86_64 QEMU only"; exit 2; }
 if [ "$what" = mutants ]; then
-  for d in /work/build/mutants/*/; do
-    qcc $CFLAGS -Wno-unused -Wno-unused-parameter -Wno-unused-but-set-variable -o "$d/dg_supervisor" "$d/dg_supervisor.c" /work/src/dg_core.c
+  for d in $ROOT/build/mutants/*/; do
+    qcc $CFLAGS -Wno-unused -Wno-unused-parameter -Wno-unused-but-set-variable -o "$d/dg_supervisor" "$d/dg_supervisor.c" $ROOT/src/dg_core.c
   done
-  ls /work/build/mutants/*/dg_supervisor
+  ls $ROOT/build/mutants/*/dg_supervisor
   echo "MUTANTS OK"
   exit 0
 fi
 
-KEYS=/work/build/keys
+KEYS=$ROOT/build/keys
 case "$what" in
-  gen) VM=/work/build/vm-gen; SECPOL=(--secpol=open) ;;
-  secure) VM=/work/build/vm-sec; SECPOL=(--secpol=secure --policy=/work/config/secpol.pol) ;;
-  *) VM=/work/build/vm; SECPOL=() ;;
+  gen) VM=$ROOT/build/vm-gen; SECPOL=(--secpol=open) ;;
+  secure) VM=$ROOT/build/vm-sec; SECPOL=(--secpol=secure --policy=$ROOT/config/secpol.pol) ;;
+  *) VM=$ROOT/build/vm; SECPOL=() ;;
 esac
 mkdir -p "$KEYS" "$VM/local/snippets"
 [ -f "$KEYS/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -f "$KEYS/id_ed25519"
