@@ -42,6 +42,7 @@ static uint32_t g_pending_status = DG_ST_OK;
 
 /* STOP latch. A STOP holds until a different AI connection says hello or the operator re-arms. */
 static int g_latched;
+static int g_latch_on = 1;
 static int g_latched_scoid = -1;
 static volatile sig_atomic_t g_rearm;
 static void on_rearm(int sig) { (void)sig; g_rearm = 1; }
@@ -107,7 +108,7 @@ static void issue_fallback(uint64_t frame) {
     set_speed();
     dg_cmd_kind kind = g_latched ? DG_CMD_STOP : dg_fallback_kind(g_consecutive, g_stop_after);
     g_consecutive++;
-    if (kind == DG_CMD_STOP && !g_latched) {
+    if (kind == DG_CMD_STOP && !g_latched && g_latch_on) {
         g_latched = 1;
         g_latched_scoid = g_client_scoid;
         atomic_store(&g_log->stop_latched, 1);
@@ -288,7 +289,7 @@ static int parse_int(const char *s) {
 int main(int argc, char **argv) {
     long period_ms = 33;
     int prio = 100, cpu = 1, opt;
-    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:L:")) != -1) {
         switch (opt) {
         case 'p': period_ms = parse_int(optarg); break;
         case 'P': prio = parse_int(optarg); break;
@@ -296,8 +297,9 @@ int main(int argc, char **argv) {
         case 's': g_stop_after = (uint32_t)parse_int(optarg); break;
         case 'g': g_guard_ns = (uint64_t)parse_int(optarg) * 1000000ull; break;
         case 'v': g_speed_on = parse_int(optarg) != 0; break;
+        case 'L': g_latch_on = parse_int(optarg) != 0; break;
         default:
-            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit]\n");
+            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit] [-L 0|1 latch STOP]\n");
             return 2;
         }
     }

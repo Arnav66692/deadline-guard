@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import queue
+import shlex
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +26,7 @@ SSH = ["ssh", "-i", KEY, "-p", os.environ.get("TARGET_PORT", "2222"), "-o", "Str
        "-o", "UserKnownHostsFile=/dev/null", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
        "-o", "ServerAliveInterval=5", TARGET]
 PID = "$(cat /tmp/dg/policy.pid)"
+SUP_ARGS = shlex.join(os.environ.get("DG_SUP_ARGS", "").split())
 
 
 def actions(secure):
@@ -50,7 +52,7 @@ def actions(secure):
                      "--pid-file /tmp/dg/candidate.pid >candidate.log 2>&1 </dev/null & echo exam started, bad candidate"),
         "exam_end": "[ -f /tmp/dg/candidate.pid ] && kill -9 $(cat /tmp/dg/candidate.pid) 2>/dev/null; echo exam ended",
         "kill_supervisor": "slay -s SIGKILL -f dg_supervisor; echo killed",
-        "restart_supervisor": (f"cd /tmp/dg; nohup {as_sup}/tmp/dg/dg_supervisor >supervisor.log 2>&1 </dev/null & "
+        "restart_supervisor": (f"cd /tmp/dg; nohup {as_sup}/tmp/dg/dg_supervisor {SUP_ARGS} >supervisor.log 2>&1 </dev/null & "
                                "sleep 1; echo started"),
     }
 
