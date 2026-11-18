@@ -10,8 +10,17 @@ MUTANTS = {
     "no_clamp": ("if (command(g_frame, DG_CMD_AI, &out) == 0) {",
                  "if (command(g_frame, DG_CMD_AI, &m->pose) == 0) {"),
     # A missed frame gets no command at all. Expect: kill stage fails on no_fallback and missing.
-    "no_fallback": ("    dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);\n",
-                    "    return;\n    dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);\n"),
+    "no_fallback": ("    dg_cmd_kind kind = g_latched ? DG_CMD_STOP : dg_fallback_kind(g_consecutive, g_stop_after);\n",
+                    "    return;\n    dg_cmd_kind kind = g_latched ? DG_CMD_STOP : dg_fallback_kind(g_consecutive, g_stop_after);\n"),
+    # STOP never latches, so a frozen AI that wakes up just keeps driving. Expect: latch stage fails.
+    "no_latch": ("    if (kind == DG_CMD_STOP && !g_latched) {\n",
+                 "    if (0) {\n"),
+    # Any new connection can take over the driver seat. Expect: latch stage fails on the takeover check.
+    "takeover": ("            if (g_client_scoid != -1 && info.scoid != g_client_scoid && g_consecutive == 0) {\n",
+                 "            if (0) {\n"),
+    # A restarted supervisor forgets where the arm is. Expect: supervisor stage fails on a restart jump.
+    "no_restore": ("        if (h) g_last = act->e[(h - 1) % DG_RING].cmd.pose;\n",
+                   "        (void)h;\n"),
     # A late action is forwarded instead of discarded. Expect: late stage fails on duplicate or late.
     "forward_stale": ("    case DG_STALE:\n        atomic_fetch_add(&g_log->stale, 1);\n",
                       "    case DG_STALE:\n        command(m->frame, DG_CMD_AI, &g_last);\n"

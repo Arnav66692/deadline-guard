@@ -377,6 +377,17 @@ static long read_pid(const char *path) {
     return pid;
 }
 
+/* Before a new trial, an operator re-arms a latched STOP. Counted and printed, never hidden:
+   a latch here comes from a driver that stalled for three frames, or from an AI the last trial killed. */
+static long g_rearms_before_trials;
+static void rearm_if_latched(void) {
+    if (!sup_counter(&S->stop_latched)) return;
+    g_rearms_before_trials++;
+    kill((pid_t)S->pid, SIGUSR1);
+    uint64_t base = sup_counter(&S->ai_cmds);
+    wait_ai(base, 5, 3000);
+}
+
 /* STOP latch and driver takeover. Per trial: a healthy driver, then a second driver that must be
    refused. Then freeze the driver past STOP, unfreeze it, and require that it stays stopped until
    the operator re-arms (SIGUSR1 to the supervisor), and moves again after. */
@@ -649,6 +660,7 @@ static void run_exam(long runs, int *all_ok) {
     if (csv) fprintf(csv, "run,candidate,result,frames,missed,out_of_env,mean_div,why\n");
     for (long i = 0; i < runs; i++) {
         for (int b = 0; b < 2; b++) {
+            rearm_if_latched();
             char why[160];
             dg_exam_stats st = {0};
             int res = one_exam(b ? bad : good, why, sizeof why, &st);
@@ -834,6 +846,7 @@ static double mean_ai_step(uint64_t from, uint64_t to) {
 static void run_speed(long runs, int *all_ok) {
     long passed = 0;
     for (long i = 0; i < runs; i++) {
+        rearm_if_latched();
         stage s;
         marks m;
         begin(&s, &m, "speed");
@@ -931,6 +944,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }
     }
+    if (g_rearms_before_trials)
+        printf("note: re-armed a latched STOP before %ld trials (left by a driver stall, or by the AI the trial before killed on purpose)\n",
+               g_rearms_before_trials);
     printf(all_ok ? "TORTURE PASS\n" : "TORTURE FAIL\n");
     return all_ok ? 0 : 1;
 }

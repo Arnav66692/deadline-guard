@@ -122,7 +122,9 @@ static void issue_fallback(uint64_t frame) {
 }
 
 static void reply_frame(rcvid_t rcvid, uint64_t frame, uint32_t status) {
-    dg_reply r = {.frame = frame, .status = status, .obs = g_last};
+    /* Always the pose from this frame's tick, so every AI answering this frame, whenever it
+       asks, plans from the same pose it will be judged against. */
+    dg_reply r = {.frame = frame, .status = status, .obs = g_obs};
     MsgReply(rcvid, EOK, &r, sizeof r); /* The client may be gone already, that is fine. */
 }
 
@@ -380,6 +382,9 @@ int main(int argc, char **argv) {
                 /* Only the connection that said hello loses trust: a replacement's hello
                    can get here before the old client's disconnect. */
                 if (rx.pulse.scoid == g_client_scoid) g_client_scoid = -1;
+                /* The connection that failed is gone. QNX may hand its id to the next client, so
+                   forget it, or a fresh AI that gets the same id couldn't clear the STOP. */
+                if (rx.pulse.scoid == g_latched_scoid) g_latched_scoid = -1;
                 if (rx.pulse.scoid == g_cand_scoid) {
                     g_cand_scoid = -1;
                     g_cand_rcvid = -1;

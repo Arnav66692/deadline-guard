@@ -6,11 +6,12 @@ Q="$ROOT/scripts/qnx.sh"
 KEY="$ROOT/build/keys/id_ed25519"
 SCP=(scp -i "$KEY" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
 TRIALS=${TRIALS:-30}
+TORTURE_EXTRA=""
 ONLY=${ONLY:-}  # set to one case name to run just that one, for testing this script
 
 "$Q" start && "$Q" push
 "$Q" ssh 'mkdir -p /tmp/dg/mut'
-for m in no_clamp no_fallback forward_stale; do
+for m in no_clamp no_fallback forward_stale no_latch takeover no_restore; do
   "${SCP[@]}" "$ROOT/build/mutants/$m/dg_supervisor" "root@127.0.0.1:/tmp/dg/mut/$m"
 done
 
@@ -19,9 +20,9 @@ run_case() { # name supervisor_cmd actuator_args fault
   local name=$1 sup=$2 act=$3 fault=$4
   total=$((total + 1))
   if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then echo "  SKIPPED: $name"; return; fi
-  "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale 2>/dev/null; sleep 1; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator $act >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup $sup >supervisor.log 2>&1 </dev/null & sleep 1"
+  "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale no_latch takeover no_restore 2>/dev/null; sleep 1; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator $act >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup $sup >supervisor.log 2>&1 </dev/null & sleep 1"
   local out rc
-  out=$("$Q" ssh "cd /tmp/dg; ./dg_torture --trials $TRIALS --fault $fault </dev/null 2>/dev/null; echo rc=\$?")
+  out=$("$Q" ssh "cd /tmp/dg; ./dg_torture $TORTURE_EXTRA --trials $TRIALS --fault $fault </dev/null 2>/dev/null; echo rc=\$?")
   rc=$(echo "$out" | sed -n 's/^rc=//p')
   echo "$out" | grep -E "^$fault " | cut -c1-120
   # rc 3 means the guard never started, which tests nothing.
@@ -31,6 +32,11 @@ run_case() { # name supervisor_cmd actuator_args fault
 run_case no_clamp "./mut/no_clamp" "" bad
 run_case no_fallback "./mut/no_fallback" "" kill
 run_case forward_stale "./mut/forward_stale" "" late
+TORTURE_EXTRA="--policy-nn 1" run_case no_latch "./mut/no_latch" "" latch
+TORTURE_EXTRA="--policy-nn 1" run_case takeover "./mut/takeover" "" latch
+# The supervisor stage starts its replacement from --bin, so that folder must hold the broken one.
+"$Q" ssh 'rm -rf /tmp/dg/mb; mkdir -p /tmp/dg/mb; cp /tmp/dg/dg_actuator /tmp/dg/dg_policy /tmp/dg/dg_status /tmp/dg/mb/; cp /tmp/dg/mut/no_restore /tmp/dg/mb/dg_supervisor'
+TORTURE_EXTRA="--policy-nn 1 --bin /tmp/dg/mb" run_case no_restore "./mb/dg_supervisor" "" supervisor
 # Not a code change: the real supervisor and actuator below the hog's priority, unpinned.
 run_case low_priority "./dg_supervisor -P 5 -c -1" "-P 5 -c -1" hog
 # The real guard, same stages, as the control. Must pass.
