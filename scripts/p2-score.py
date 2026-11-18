@@ -78,7 +78,7 @@ def main():
         print(f"  {verdict:7} bar {name}: {detail}")
     core = [ok for name, ok, _ in bars if name[0] in "1234" and ok is not None]
     print("bars 1 to 3: " + ("all passed" if all(core) else "at least one missed, every timing claim stops"))
-    return 0
+    return 0 if all(core) else 1
 
 
 if __name__ == "__main__":

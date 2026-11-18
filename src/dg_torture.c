@@ -377,6 +377,47 @@ static long read_pid(const char *path) {
     return pid;
 }
 
+/* STOP latch and driver takeover. Per trial: a healthy driver, then a second driver that must be
+   refused. Then freeze the driver past STOP, unfreeze it, and require that it stays stopped until
+   the operator re-arms (SIGUSR1 to the supervisor), and moves again after. */
+static void run_latch(long trials, int *all_ok) {
+    long ok_trials = 0;
+    for (long i = 0; i < trials; i++) {
+        uint64_t base = sup_counter(&S->ai_cmds);
+        pid_t p = spawn_prog("dg_policy", NULL, g_on_policy);
+        int healthy = wait_ai(base, 10, 5000);
+        uint64_t take0 = sup_counter(&S->rejected_takeover);
+        pid_t intruder = spawn_prog("dg_policy", NULL, g_on_policy);
+        for (long t = 0; t < 3000 && sup_counter(&S->rejected_takeover) == take0; t += 5) dg_sleep_ms(5);
+        int refused = sup_counter(&S->rejected_takeover) > take0;
+        reap(intruder);
+        uint64_t b1 = sup_counter(&S->ai_cmds);
+        int still_driving = wait_ai(b1, 5, 3000); /* the original driver kept control */
+
+        kill(p, SIGSTOP);
+        wait_frame(sup_counter(&S->current_frame) + 6, 3000);
+        int latched = sup_counter(&S->stop_latched) != 0;
+        kill(p, SIGCONT);
+        uint64_t b2 = sup_counter(&S->ai_cmds);
+        wait_frame(sup_counter(&S->current_frame) + 20, 3000);
+        int stayed = sup_counter(&S->ai_cmds) == b2 && sup_counter(&S->stop_latched) != 0;
+        kill((pid_t)S->pid, SIGUSR1);
+        int moves_again = wait_ai(b2, 5, 3000) && sup_counter(&S->stop_latched) == 0;
+        reap(p);
+        int ok = healthy && refused && still_driving && latched && stayed && moves_again;
+        if (ok) ok_trials++;
+        else
+            fprintf(stderr, "latch trial %ld: healthy %d refused %d still_driving %d latched %d stayed %d moves_again %d\n", i,
+                    healthy, refused, still_driving, latched, stayed, moves_again);
+        wait_frame(sup_counter(&S->current_frame) + 3, 2000);
+    }
+    int ok = ok_trials == trials;
+    printf("latch %s: %ld/%ld trials (takeover refused, STOP held after unfreeze, moved after re-arm)\n",
+           ok ? "PASS" : "FAIL", ok_trials, trials);
+    fflush(stdout);
+    if (!ok) *all_ok = 0;
+}
+
 /* SLM owns the policy. Kill it and require a new process whose actions are accepted again. */
 static void run_slm(long trials, int *all_ok) {
     stage s;
@@ -491,7 +532,7 @@ static int map_supervisor(uint64_t old_pid, long timeout_ms) {
 
 /* Kills the supervisor itself. The actuator must stop on its own, then a new supervisor takes over. */
 static void run_supervisor_kill(long trials, int *all_ok) {
-    long tripped = 0, back = 0, late = 0;
+    long tripped = 0, back = 0, late = 0, jumps = 0;
     uint64_t worst_ns = 0, wd_ns = A->watchdog_ns;
     if (!wd_ns) {
         fprintf(stderr, "actuator watchdog is off, nothing to test\n");
@@ -499,6 +540,10 @@ static void run_supervisor_kill(long trials, int *all_ok) {
         return;
     }
     for (long i = 0; i < trials; i++) {
+        /* Drive the arm away from zero first, so a replacement that forgot the pose would show. */
+        uint64_t base = sup_counter(&S->ai_cmds);
+        pid_t ai = spawn_prog("dg_policy", NULL, g_on_policy);
+        if (!wait_ai(base, 30, 5000)) fprintf(stderr, "supervisor trial %ld: AI never drove first\n", i);
         uint64_t pid = S->pid, trips0 = atomic_load(&A->watchdog_trips);
         if (kill((pid_t)pid, SIGKILL) == -1) {
             fprintf(stderr, "supervisor trial %ld: kill %llu failed\n", i, (unsigned long long)pid);
@@ -509,6 +554,7 @@ static void run_supervisor_kill(long trials, int *all_ok) {
             if (atomic_load(&A->watchdog_trips) > trips0) seen = 1;
             else dg_sleep_ms(2);
         }
+        uint64_t stop_idx = UINT64_MAX;
         if (seen) {
             tripped++;
             /* Silence is measured from the last supervisor command to the actuator's own STOP. */
@@ -516,7 +562,7 @@ static void run_supervisor_kill(long trials, int *all_ok) {
             uint64_t stop_ns = 0, last_ns = 0;
             for (uint64_t j = h; j-- > (h > 64 ? h - 64 : 0);) {
                 const dg_act_entry *e = &A->e[j % DG_RING];
-                if (!stop_ns && (e->cmd.pad & DG_ACT_WATCHDOG)) stop_ns = e->recv_ns;
+                if (!stop_ns && (e->cmd.pad & DG_ACT_WATCHDOG)) { stop_ns = e->recv_ns; stop_idx = j; }
                 else if (stop_ns && !(e->cmd.pad & DG_ACT_WATCHDOG)) { last_ns = e->recv_ns; break; }
             }
             uint64_t silence = stop_ns > last_ns ? stop_ns - last_ns : 0;
@@ -527,23 +573,44 @@ static void run_supervisor_kill(long trials, int *all_ok) {
         }
         pid_t p = spawn_prog("dg_supervisor", NULL, g_on_supervisor);
         (void)p;
-        if (map_supervisor(pid, 5000) && wait_frame(sup_counter(&S->current_frame) + 3, 5000)) back++;
-        else fprintf(stderr, "supervisor trial %ld: replacement supervisor never ran\n", i);
+        if (map_supervisor(pid, 5000) && wait_frame(sup_counter(&S->current_frame) + 3, 5000)) {
+            back++;
+            /* The replacement's first command must be a legal step from where the arm stopped,
+               not a jump to wherever a fresh process imagines the arm is. */
+            if (stop_idx != UINT64_MAX) {
+                const dg_pose *from = &A->e[stop_idx % DG_RING].cmd.pose;
+                uint64_t h2 = atomic_load_explicit(&A->head, memory_order_acquire);
+                for (uint64_t j = stop_idx + 1; j < h2; j++) {
+                    const dg_act_entry *e = &A->e[j % DG_RING];
+                    if (e->cmd.pad & DG_ACT_WATCHDOG) continue;
+                    if (!dg_envelope_ok(&g_env, from, &e->cmd.pose)) {
+                        jumps++;
+                        fprintf(stderr, "supervisor trial %ld: replacement jumped (%d,%d,%d,%d) -> (%d,%d,%d,%d)\n", i,
+                                from->joint[0], from->joint[1], from->joint[2], from->joint[3], e->cmd.pose.joint[0],
+                                e->cmd.pose.joint[1], e->cmd.pose.joint[2], e->cmd.pose.joint[3]);
+                    }
+                    break;
+                }
+            }
+        } else {
+            fprintf(stderr, "supervisor trial %ld: replacement supervisor never ran\n", i);
+        }
+        reap(ai);
     }
     char path[256];
     snprintf(path, sizeof path, "%s/supervisor.json", g_out);
     FILE *f = fopen(path, "w");
-    int ok = tripped == trials && back == trials && late == 0;
+    int ok = tripped == trials && back == trials && late == 0 && jumps == 0;
     if (f) {
         fprintf(f, "{\n  \"fault\": \"supervisor\",\n  \"trials\": %ld,\n  \"actuator_stopped_alone\": %ld,\n"
                    "  \"replacement_running\": %ld,\n  \"over_watchdog_plus_2_periods\": %ld,\n"
-                   "  \"worst_silence_to_stop_us\": %llu,\n  \"watchdog_us\": %llu,\n  \"pass\": %s\n}\n",
-                trials, tripped, back, late, (unsigned long long)(worst_ns / 1000), (unsigned long long)(wd_ns / 1000),
+                   "  \"worst_silence_to_stop_us\": %llu,\n  \"watchdog_us\": %llu,\n  \"restart_jumps\": %ld,\n  \"pass\": %s\n}\n",
+                trials, tripped, back, late, (unsigned long long)(worst_ns / 1000), (unsigned long long)(wd_ns / 1000), jumps,
                 ok ? "true" : "false");
         fclose(f);
     }
-    printf("supervisor %s: actuator stopped alone %ld/%ld, replacement running %ld/%ld, over limit %ld\n",
-           ok ? "PASS" : "FAIL", tripped, trials, back, trials, late);
+    printf("supervisor %s: actuator stopped alone %ld/%ld, replacement running %ld/%ld, over limit %ld, restart jumps %ld\n",
+           ok ? "PASS" : "FAIL", tripped, trials, back, trials, late, jumps);
     fflush(stdout);
     if (!ok) *all_ok = 0;
 }
@@ -857,6 +924,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "exam")) run_exam(trials, &all_ok);
         else if (!strcmp(f, "exam-subtle")) run_exam_subtle(trials, &all_ok);
         else if (!strcmp(f, "speed")) run_speed(trials, &all_ok);
+        else if (!strcmp(f, "latch")) run_latch(trials, &all_ok);
         else if (!strcmp(f, "drive")) run_drive(trials, &all_ok);
         else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
         else if (!strcmp(f, "exam-diag")) run_exam_diag(trials);

@@ -96,7 +96,7 @@
     <div class="buttons">
       <button data-a="kill_ai">Kill the AI<small>SIGKILL, SLM restarts it</small></button>
       <button data-a="hang_ai">Freeze the AI<small>SIGSTOP</small></button>
-      <button data-a="resume_ai">Unfreeze<small>SIGCONT</small></button>
+      <button data-a="resume_ai">Unfreeze + re-arm<small>SIGCONT, SIGUSR1</small></button>
       <button data-a="late_ai">Late answer<small>next move 50 ms late</small></button>
       <button data-a="wild_ai">Wild move<small>next move out of bounds</small></button>
       <button data-a="hog">CPU hog<small>both cores, 5 s</small></button>
@@ -266,7 +266,7 @@ function onStatus(s) {
   else {
     const label = e.verdict === 'RUNNING' ? 'EXAMINING' : e.verdict;
     v.className = `verdict ${e.verdict}`;
-    v.innerHTML = `${label}<small>${e.verdict === 'FAIL' ? e.why : e.verdict === 'PASS' ? 'safe to promote on these rules' : `${e.frames} of ${e.min_frames} frames`}${e.active ? '' : ' · candidate stopped'}</small>`;
+    v.innerHTML = `${label}<small>${e.verdict === 'FAIL' ? e.why : e.verdict === 'PASS' ? 'passed screening against the trusted AI' : `${e.frames} of ${e.min_frames} frames`}${e.active ? '' : ' · candidate stopped'}</small>`;
     const key = `${e.count}:${e.verdict}`;
     if (e.verdict !== 'RUNNING' && key !== lastVerdict) log(`exam ${e.count}: candidate <b>${e.verdict}</b>${e.why ? ' · ' + e.why : ''}`);
     lastVerdict = key;

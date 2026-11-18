@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
 
         printf("{\"ok\": true, \"now_ns\": %llu, \"frame\": %llu, \"period_us\": %llu, "
                "\"ai\": %llu, \"fallbacks\": %llu, \"stale\": %llu, \"clamped\": %llu, \"guard_rejected\": %llu, "
-               "\"hellos\": %llu, \"watchdog_stops\": %llu, \"watchdog_us\": %llu, "
+               "\"hellos\": %llu, \"stop_latched\": %s, \"rejected_stopped\": %llu, \"watchdog_stops\": %llu, \"watchdog_us\": %llu, "
                "\"supervisor_pid\": %llu, \"supervisor_alive\": %s, \"actuator_alive\": %s, "
                "\"policy_pid\": %ld, \"policy_alive\": %s, "
                "\"speed_permille\": %llu, \"slack_avg_us\": %llu, \"speed_limited\": %llu, "
@@ -97,7 +97,8 @@ int main(int argc, char **argv) {
                (unsigned long long)(S->period_ns / 1000), (unsigned long long)atomic_load(&S->ai_cmds),
                (unsigned long long)atomic_load(&S->fallbacks), (unsigned long long)atomic_load(&S->stale),
                (unsigned long long)atomic_load(&S->clamped), (unsigned long long)atomic_load(&S->guard_rejected),
-               (unsigned long long)atomic_load(&S->hellos), (unsigned long long)atomic_load(&A->watchdog_trips),
+               (unsigned long long)atomic_load(&S->hellos), atomic_load(&S->stop_latched) ? "true" : "false",
+               (unsigned long long)atomic_load(&S->rejected_stopped), (unsigned long long)atomic_load(&A->watchdog_trips),
                (unsigned long long)(A->watchdog_ns / 1000), (unsigned long long)S->pid,
                alive(S->pid) ? "true" : "false", alive(A->pid) ? "true" : "false", policy_pid,
                policy_pid > 0 && alive((uint64_t)policy_pid) ? "true" : "false",

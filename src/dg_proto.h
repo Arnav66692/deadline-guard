@@ -74,6 +74,12 @@ typedef struct {
     atomic_uint_fast64_t speed_permille; /* allowed fraction of max step right now */
     atomic_uint_fast64_t slack_avg_ns;   /* running average of time left when moves arrive */
     atomic_uint_fast64_t speed_limited;  /* moves cut down by the speed limit */
+    /* STOP latch: once STOP is sent, AI moves are refused until a new AI process says hello
+       or the operator re-arms (SIGUSR1 to the supervisor). */
+    atomic_uint_fast64_t stop_latched;
+    atomic_uint_fast64_t rearms;
+    atomic_uint_fast64_t rejected_stopped;  /* moves refused because STOP is latched */
+    atomic_uint_fast64_t rejected_takeover; /* driver hellos refused while a healthy driver is connected */
     /* Exam mode, reset when a candidate says hello */
     atomic_uint_fast64_t exam_active;
     atomic_uint_fast64_t exam_frames;

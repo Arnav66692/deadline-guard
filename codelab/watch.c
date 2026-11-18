@@ -144,7 +144,7 @@ int main(int argc, char **argv) {
                 if (rx.pulse.scoid == g_worker_scoid) {
                     g_worker_scoid = -1;
                     g_waiting = -1;
-                    printf("worker gone, arm stays stopped\n");
+                    printf("worker gone, no one to judge until a new worker connects\n");
                     fflush(stdout);
                 }
                 ConnectDetach(rx.pulse.scoid);

@@ -1,6 +1,6 @@
 # Deadline Guard
 
-A supervisor prototype for QNX OS 8.0 that sits between an unreliable robot AI and the motors. The AI has to deliver every move before a 33 ms frame deadline, inside a safety envelope. If a move is missing, late or out of bounds, the supervisor sends HOLD, then STOP. The AI can't reach the motor driver directly, because a QNX security policy forbids it. If the supervisor itself dies, the motor driver stops on its own.
+A supervisor prototype for QNX OS 8.0 that sits between an unreliable robot AI and the motors. The AI has to deliver every move before a 33 ms frame deadline, inside a safety envelope. If a move is missing or late, the supervisor sends HOLD, and after three missed frames STOP. A move that goes out of bounds is clamped to the envelope before it reaches the motors. STOP stays until a person re-arms the guard or a fresh AI process connects, so an AI that froze can't just wake up and keep driving. The AI can't reach the motor driver directly, because a QNX security policy forbids it. If the supervisor itself dies, the motor driver stops on its own.
 
 Status: prototype. The AI is a small neural network (1,476 weights, trained on a laptop to reach goal poses, `nn/train.py`) that can also be made to fail on command, and the actuator is simulated. It runs on QNX 8.0 in QEMU. Real-time performance on hardware and physical stopping are not established yet.
 
@@ -8,9 +8,9 @@ Built for the QNX Global Hackathon (Robotics & Medical).
 
 ## Two modes
 
-**Guard mode** keeps the robot safe while an AI drives it. It also has a deadline-aware speed limit. The supervisor watches how much time the AI leaves before each deadline, and the closer it cuts it, the smaller the step it may take: full speed with 20 ms or more to spare, down to 20% at the 2 ms guard band, and straight to 20% after a missed frame. So the robot slows down while the AI is struggling, before it fails, not only after.
+**Guard mode** fences the AI while it drives. It also has a deadline-aware speed limit. The supervisor watches how much time the AI leaves before each deadline, and the closer it cuts it, the smaller the step it may take: full speed with 20 ms or more to spare, down to 20% at the 2 ms guard band, and straight to 20% after a missed frame. So the robot slows down while the AI is struggling, before it fails, not only after. It limits how far each command may move a joint. It isn't a model of braking distance or force, it's a simple rule that trades speed for timing margin.
 
-**Exam mode** tests a new AI before it's allowed to drive. A candidate AI connects as an examinee and gets the same frame and the same view of the arm as the driving AI. Its moves are scored every frame and never reach the motors, and its security type can't reach the actuator either. After 300 frames it gets a report card: PASS, or FAIL with reasons (too many missed or late frames, moves outside the envelope, too far from the trusted AI). This is for teams shipping new models to robots and vehicles over the air: the model has to pass on the real-time target before it touches the hardware.
+**Exam mode** tests a new AI before it's allowed to drive. A candidate AI connects as an examinee and gets the same frame and the same view of the arm as the driving AI. Its moves are scored every frame and never reach the motors, and its security type can't reach the actuator either. After 300 frames it gets a report card that doesn't change afterwards: PASS, or FAIL with reasons (too many missed or late frames, moves outside the envelope, too far from the trusted AI, or too few frames where it could be compared with the trusted AI at all). It's a screening test against the AI that's already trusted, not a proof that the new model is safe. This is for teams shipping new models to robots and vehicles over the air: the model has to pass on the real-time target before it touches the hardware.
 
 ## Why
 
@@ -23,7 +23,7 @@ Four programs, each its own QNX process:
 | Program | Role |
 |---|---|
 | `dg_status` | Read-only view of both logs for the operator console. |
-| `dg_supervisor` | The only process allowed to command the actuator. Top priority, pinned to its own CPU core, memory locked. Checks every move against the frame deadline and the envelope, and sends HOLD or STOP when a move is missing, late or out of bounds. |
+| `dg_supervisor` | The only process allowed to command the actuator. Top priority, pinned to its own CPU core, memory locked. Checks every move against the frame deadline and the envelope, clamps moves that go out of bounds, and sends HOLD or STOP when a move is missing or late. STOP latches until an operator re-arm (SIGUSR1) or a new AI process's hello. A second AI can't take over while a healthy one is driving. A restarted supervisor starts from the arm's last pose in the actuator's log, not from zero. |
 | `dg_actuator` | The motor driver, as a QNX resource manager at `/dev/dg_arm0`. Logs every command with its own timestamp, and stops by itself if the supervisor goes silent. |
 | `dg_policy` | The AI. With `--nn 1` a small neural network picks each move (`src/dg_nn.c`, weights from `nn/train.py`), without it a scripted stand-in does. Sends one move per frame, and can crash, hang, answer late, go out of bounds, hog the CPU, think slowly, drift, or try to bypass the supervisor, on command. Runs as the driver or as an exam candidate (`--role candidate`). |
 | `dg_torture` | Breaks the AI on purpose, many times per fault, and checks the guard held, from both the supervisor's log and the actuator's own log. |
@@ -92,7 +92,7 @@ cc -std=c11 -Isrc tests/test_core.c src/dg_core.c -o /tmp/dg_test_core && /tmp/d
 
 ## How it is tested
 
-- `dg_torture` stages: `kill`, `hang`, `late`, `hog`, `bad`, `slm`, `supervisor`, `exam` (good candidates must pass, bad ones must fail with a reason) and `speed` (the same AI thinking fast, then slowly, must be allowed smaller steps when slow). Each stage checks every frame from the actuator's own log: exactly one command per frame, on time, inside the envelope, and no unexpected watchdog stop. The run fails on any miss, and fails instead of hanging if the supervisor stops advancing.
+- `dg_torture` stages: `kill`, `hang`, `late`, `hog`, `bad`, `slm`, `supervisor` (also checks that the replacement supervisor's first command is a legal step from where the arm stopped), `exam` (good candidates must pass, bad ones must fail with a reason), `latch` (a second driver is refused, STOP holds after the frozen AI wakes up, and the AI moves again only after a re-arm) and `speed` (the same AI thinking fast, then slowly, must be allowed smaller steps when slow). Each stage checks every frame from the actuator's own log: exactly one command per frame, on time, inside the envelope, and no unexpected watchdog stop. The run fails on any miss, and fails instead of hanging if the supervisor stops advancing.
 - `tests/run_mutants.sh` builds deliberately broken supervisors (no clamping, no fallback, forwarding stale moves, running below the AI's priority) and requires the torture run to catch every one. The real guard must pass the same stages.
 - The security policy is tested by running the AI's binary under its own type, trying to open `/dev/dg_arm0`, and comparing against the same binary in a root shell.
 

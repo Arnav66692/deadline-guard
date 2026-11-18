@@ -33,7 +33,8 @@ def actions(secure):
     return {
         "kill_ai": f"kill -9 {PID}",
         "hang_ai": f"kill -STOP {PID}",
-        "resume_ai": f"kill -CONT {PID}",
+        # Unfreezing alone isn't enough: a latched STOP needs the operator's re-arm too.
+        "resume_ai": f"kill -CONT {PID}; slay -s SIGUSR1 -f dg_supervisor; echo resumed and re-armed",
         "late_ai": f"kill -USR1 {PID}",
         "wild_ai": f"kill -USR2 {PID}",
         "hog": ("cd /tmp/dg; nohup sh -c '"

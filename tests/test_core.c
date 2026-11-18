@@ -1,5 +1,6 @@
 /* Host unit tests for the pure logic: cc -Isrc tests/test_core.c src/dg_core.c */
 #include <stdio.h>
+#include <string.h>
 #include "dg_core.h"
 
 static int fails;
@@ -77,6 +78,13 @@ int main(void) {
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
     CHECK(why[0] && why[0] == 'm');
     printf("exam fail reasons: %s\n", why);
+    st = (dg_exam_stats){300, 0, 0, 0, 0}; /* never compared with the driver, used to pass */
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
+    CHECK(strstr(why, "too few frames") != NULL);
+    st = (dg_exam_stats){300, 0, 0, 199 * 5, 199}; /* one short of the compared-frames minimum */
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
+    st = (dg_exam_stats){300, 0, 0, 200 * 5, 200};
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_PASS);
 
     printf(fails ? "core tests FAILED (%d)\n" : "core tests OK\n", fails);
     return fails != 0;
