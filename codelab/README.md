@@ -122,13 +122,15 @@ If an answer is stale, watch replies to it straight away with `stale = 1` and th
 
 ## 6. Don't run at the worker's priority
 
-There's one QNX behaviour that bites here. When a client sends a message, the server thread that receives it runs at the *client's* priority until it replies. That's priority inheritance, and it's usually what you want, because it stops a low-priority client from being starved by the server it's waiting on.
+There's one QNX behaviour that matters here. When a client sends a message, the server thread that receives it runs at the *client's* priority until it replies. That's priority inheritance. It means a high-priority client isn't held up by a server that would otherwise run at a low priority, which is the classic priority inversion. It also means a low-priority client can't get its work done at the server's high priority.
 
-For a watchdog it's backwards. Our worker runs at priority 10. watch shouldn't judge the worker at the worker's own low priority. So the first line of `on_work()` takes watch's priority back:
+For a watchdog that second part works against us. Our worker runs at the default priority, which `pidin` shows as `10r` in step 10. worker.c never sets a priority, it just gets the default. watch shouldn't judge the worker at the worker's own low priority, because then any busy program above that priority could delay the verdict. So the first line of `on_work()` takes watch's priority back:
 
 ```c
 pthread_setschedprio(pthread_self(), g_prio);
 ```
+
+QNX also has a built-in way to do this. A channel made with `ChannelCreate()` and the `_NTO_CHF_FIXED_PRIORITY` flag keeps its receiving threads at their own priority instead of the sender's. We let `name_attach()` make our channel, so here we reset the priority by hand.
 
 ## 7. Notice when the worker dies
 
@@ -209,7 +211,7 @@ slay worker
 ```
 
 ```
-worker gone, arm stays stopped
+worker gone, no one to judge until a new worker connects
 ```
 
 ## 10. Look inside with pidin
@@ -241,7 +243,7 @@ The worker is in **REPLY** state. It sent its answer and is waiting for watch to
 
 This is the core of a bigger project, [Deadline Guard](../README.md), which guards a robot arm driven by a small neural network. It adds the pieces a real system needs.
 
-- **One-shot timers at absolute times.** A periodic timer keeps any phase error it picks up from a stall forever. Re-arming a one-shot timer at the next frame boundary each tick starts every frame clean.
+- **One-shot timers at absolute times, and frame numbers from the clock.** A periodic timer stays on its schedule, but if watch falls behind, it handles the pulses late, and counting pulses can then put it on the wrong frame. Deadline Guard re-arms a one-shot timer at each absolute frame boundary and works out the frame number from the clock, so a late tick still lands on the right frame.
 - **A guard band.** An answer that arrives a hair before the deadline may not reach the motor in time. Deadline Guard rejects answers inside the last 2 ms.
 - **A resource manager for the motor,** so the only way to move it is a `write()` to `/dev/dg_arm0` that the kernel routes to one process.
 - **A security policy (secpol)** so the AI process can't even open the motor device, only the supervisor's channel.

@@ -74,7 +74,8 @@ typedef struct {
 } dg_exam_stats;
 
 typedef struct {
-    uint64_t min_frames;
+    uint64_t min_frames;  /* the exam window: scoring stops here and the verdict is final */
+    uint64_t min_scored;  /* frames that must be compared with the driving AI, or the exam can't judge */
     uint32_t max_missed_permille;
     uint64_t max_out_of_env;
     uint32_t max_mean_div;

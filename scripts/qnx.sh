@@ -39,10 +39,10 @@ case "${1:-}" in
   guard)
     # Fresh actuator and supervisor, detached so ssh doesn't wait on them. Old guest results are kept.
     # DG_WD_MS sets the actuator watchdog (default 70 ms).
-    vm_ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator slm 2>/dev/null; cd /tmp/dg; nohup ./dg_actuator -w ${DG_WD_MS:-70} >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup ./dg_supervisor >supervisor.log 2>&1 </dev/null & sleep 1" ;;
+    vm_ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator slm 2>/dev/null; cd /tmp/dg; nohup ./dg_actuator -w ${DG_WD_MS:-70} >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup ./dg_supervisor ${DG_SUP_ARGS:-} >supervisor.log 2>&1 </dev/null & sleep 1" ;;
   guard-secure)
     # Same, under the enforced policy's types, plus SLM owning the policy. Needs IMG=vm-sec.
-    vm_ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator slm 2>/dev/null; cd /tmp/dg; nohup on -T dg_actuator_t /tmp/dg/dg_actuator -w ${DG_WD_MS:-70} >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup on -T dg_supervisor_t /tmp/dg/dg_supervisor >supervisor.log 2>&1 </dev/null & sleep 1" ;;
+    vm_ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator slm 2>/dev/null; cd /tmp/dg; nohup on -T dg_actuator_t /tmp/dg/dg_actuator -w ${DG_WD_MS:-70} >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup on -T dg_supervisor_t /tmp/dg/dg_supervisor ${DG_SUP_ARGS:-} >supervisor.log 2>&1 </dev/null & sleep 1" ;;
   fetch)
     # fetch RUN_ID: copies the guest's /tmp/dg/results/RUN_ID into results/RUN_ID. Never overwrites.
     run=${2:?usage: qnx.sh fetch RUN_ID}

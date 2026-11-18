@@ -9,6 +9,9 @@ SECURE=${1:-}
 # QEMU's emulated CPU sometimes stalls past 70 ms when the Mac is busy, which trips the actuator
 # watchdog with nothing actually wrong. The demo uses 150 ms. Tests keep 70 ms. See README.
 export DG_WD_MS=${DG_WD_MS:-150}
+# The same stalls can miss 3 frames in a row with a healthy AI. A latched STOP would then park the
+# arm until someone re-arms it, so the QEMU demo turns latching off. Tests keep it on. See README.
+export DG_SUP_ARGS=${DG_SUP_ARGS:--L 0}
 
 if [ "$SECURE" = --secure ]; then
   export IMG=vm-sec

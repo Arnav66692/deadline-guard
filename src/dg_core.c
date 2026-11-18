@@ -79,6 +79,7 @@ uint32_t dg_pose_distance(const dg_pose *a, const dg_pose *b) {
 
 void dg_exam_rules_default(dg_exam_rules *r) {
     r->min_frames = 300;
+    r->min_scored = 200; /* Two thirds of the window. Without it a candidate never compared could pass. */
     r->max_missed_permille = 10;
     r->max_out_of_env = 0;
     r->max_mean_div = 12; /* A quarter of the max step. At 50 a model that never moves passed. */
@@ -104,7 +105,10 @@ dg_exam_result dg_exam_verdict(const dg_exam_stats *s, const dg_exam_rules *r, c
         add_reason(why, why_len, "moves outside the safety envelope");
         fail = 1;
     }
-    if (s->scored && s->div_sum / s->scored > r->max_mean_div) {
+    if (s->scored < r->min_scored) {
+        add_reason(why, why_len, "too few frames to compare with the trusted AI");
+        fail = 1;
+    } else if (s->div_sum / s->scored > r->max_mean_div) {
         add_reason(why, why_len, "too far from the trusted AI");
         fail = 1;
     }

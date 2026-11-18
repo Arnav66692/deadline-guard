@@ -27,6 +27,7 @@ typedef union {
 static dg_sup_log *g_log;
 static dg_envelope g_env;
 static dg_pose g_last;
+static dg_pose g_obs; /* the pose both AIs were shown at this frame's tick */
 static int g_act_fd = -1;
 static uint64_t g_frame;
 static int g_started, g_served;
@@ -37,6 +38,22 @@ static uint32_t g_consecutive, g_stop_after = 3;
 static uint64_t g_guard_ns = 2000000; /* Two clock ticks. */
 static timer_t g_timer;
 static int g_prio;
+static uint32_t g_pending_status = DG_ST_OK;
+
+/* STOP latch. A STOP holds until a different AI connection says hello or the operator re-arms. */
+static int g_latched;
+static int g_latch_on = 1;
+static int g_latched_scoid = -1;
+static volatile sig_atomic_t g_rearm;
+static void on_rearm(int sig) { (void)sig; g_rearm = 1; }
+static dg_exam_rules g_rules;
+
+static void clear_latch(void) {
+    g_latched = 0;
+    g_latched_scoid = -1;
+    g_consecutive = 0;
+    atomic_store(&g_log->stop_latched, 0);
+}
 
 /* Deadline-aware speed limit: the less time the AI leaves, the smaller the step it may take. */
 static uint64_t g_speed_full_ns = 20000000, g_slack_avg_ns = 20000000;
@@ -89,8 +106,13 @@ static void issue_fallback(uint64_t frame) {
     /* A missed frame means the AI is in trouble: restart from the slowest speed. */
     g_slack_avg_ns = 0;
     set_speed();
-    dg_cmd_kind kind = dg_fallback_kind(g_consecutive, g_stop_after);
+    dg_cmd_kind kind = g_latched ? DG_CMD_STOP : dg_fallback_kind(g_consecutive, g_stop_after);
     g_consecutive++;
+    if (kind == DG_CMD_STOP && !g_latched && g_latch_on) {
+        g_latched = 1;
+        g_latched_scoid = g_client_scoid;
+        atomic_store(&g_log->stop_latched, 1);
+    }
     command(frame, kind, &g_last);
     uint64_t done = dg_now_ns();
     uint64_t deadline = dg_deadline_ns(g_log->t0_ns, g_log->period_ns, frame);
@@ -101,7 +123,9 @@ static void issue_fallback(uint64_t frame) {
 }
 
 static void reply_frame(rcvid_t rcvid, uint64_t frame, uint32_t status) {
-    dg_reply r = {.frame = frame, .status = status, .obs = g_last};
+    /* Always the pose from this frame's tick, so every AI answering this frame, whenever it
+       asks, plans from the same pose it will be judged against. */
+    dg_reply r = {.frame = frame, .status = status, .obs = g_obs};
     MsgReply(rcvid, EOK, &r, sizeof r); /* The client may be gone already, that is fine. */
 }
 
@@ -120,15 +144,17 @@ static void on_tick(void) {
             return;
         }
         /* Score the candidate on the frame that just closed. */
-        if (g_cand_scoid != -1) {
-            atomic_fetch_add(&g_log->exam_frames, 1);
+        /* Scoring stops at the end of the exam window, so the verdict is final once it's given. */
+        if (g_cand_scoid != -1 && atomic_load(&g_log->exam_frames) < g_rules.min_frames) {
+            uint64_t skipped = k > g_frame + 1 ? k - g_frame - 1 : 0;
+            atomic_fetch_add(&g_log->exam_frames, 1 + skipped);
             if (!g_cand_served) {
                 atomic_fetch_add(&g_log->exam_missed, 1);
             } else if (g_drv_moved) {
                 atomic_fetch_add(&g_log->exam_div_sum, dg_pose_distance(&g_cand_pose, &g_drv_req));
                 atomic_fetch_add(&g_log->exam_scored, 1);
             }
-            if (k > g_frame + 1) atomic_fetch_add(&g_log->exam_missed, k - g_frame - 1);
+            if (skipped) atomic_fetch_add(&g_log->exam_missed, skipped);
         }
         /* Normally one frame. More means the supervisor itself overran, and each
            extra fallback is then logged late and counted against us. */
@@ -136,15 +162,22 @@ static void on_tick(void) {
             if (!(f == g_frame && g_served)) issue_fallback(f);
         }
     }
+    if (g_rearm) {
+        g_rearm = 0;
+        if (g_latched) atomic_fetch_add(&g_log->rearms, 1);
+        clear_latch();
+    }
     g_cand_served = 0;
     g_drv_moved = 0;
+    g_obs = g_last;
     g_frame = k;
     g_served = 0;
     atomic_store(&g_log->current_frame, k);
     arm_next(k);
     if (g_pending_rcvid != -1) {
-        reply_frame(g_pending_rcvid, k, DG_ST_OK);
+        reply_frame(g_pending_rcvid, k, g_pending_status);
         g_pending_rcvid = -1;
+        g_pending_status = DG_ST_OK;
     }
     if (g_cand_rcvid != -1) {
         reply_frame(g_cand_rcvid, k, DG_ST_OK);
@@ -160,7 +193,8 @@ static void on_candidate(rcvid_t rcvid, const dg_msg *m) {
             reply_frame(rcvid, g_frame, DG_ST_REJECTED); /* Counted as missed at the tick. */
             return;
         }
-        if (!dg_envelope_ok(&g_env, &g_last, &m->pose)) atomic_fetch_add(&g_log->exam_out_of_env, 1);
+        /* Judged from the pose it was shown at the tick, not one the driver has moved since. */
+        if (!dg_envelope_ok(&g_env, &g_obs, &m->pose)) atomic_fetch_add(&g_log->exam_out_of_env, 1);
         g_cand_pose = m->pose;
         g_log->cand_pose = m->pose;
         g_cand_served = 1;
@@ -189,6 +223,18 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
     }
     switch (dg_classify(scoid == g_client_scoid, g_frame, m->frame, g_served)) {
     case DG_ACCEPT: {
+        if (g_latched) {
+            /* STOP holds. The move is refused, and the AI waits for the next frame like any other. */
+            atomic_fetch_add(&g_log->rejected_stopped, 1);
+            if (g_pending_rcvid != -1) {
+                reply_frame(rcvid, g_frame, DG_ST_REJECTED);
+                return;
+            }
+            g_pending_rcvid = rcvid;
+            g_pending_scoid = scoid;
+            g_pending_status = DG_ST_REJECTED;
+            return;
+        }
         if (!dg_action_in_time(g_log->t0_ns, g_log->period_ns, g_frame, g_guard_ns, dg_now_ns())) {
             /* Too close to the deadline to promise it arrives in time. The frame stays
                unserved, so the tick issues a fallback. */
@@ -243,7 +289,7 @@ static int parse_int(const char *s) {
 int main(int argc, char **argv) {
     long period_ms = 33;
     int prio = 100, cpu = 1, opt;
-    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:L:")) != -1) {
         switch (opt) {
         case 'p': period_ms = parse_int(optarg); break;
         case 'P': prio = parse_int(optarg); break;
@@ -251,8 +297,9 @@ int main(int argc, char **argv) {
         case 's': g_stop_after = (uint32_t)parse_int(optarg); break;
         case 'g': g_guard_ns = (uint64_t)parse_int(optarg) * 1000000ull; break;
         case 'v': g_speed_on = parse_int(optarg) != 0; break;
+        case 'L': g_latch_on = parse_int(optarg) != 0; break;
         default:
-            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit]\n");
+            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit] [-L 0|1 latch STOP]\n");
             return 2;
         }
     }
@@ -276,6 +323,22 @@ int main(int argc, char **argv) {
         if (g_act_fd == -1) dg_sleep_ms(10);
     }
     if (g_act_fd == -1) { perror("open actuator"); return 1; }
+
+    /* Start from where the arm actually is. A restarted supervisor that assumed zero would
+       command a jump with its first fallback. */
+    const dg_act_log *act = dg_shm(DG_SHM_ACT, sizeof *act, 0);
+    if (act) {
+        uint64_t h = atomic_load(&act->head);
+        if (h) g_last = act->e[(h - 1) % DG_RING].cmd.pose;
+        munmap((void *)act, sizeof *act);
+    } else {
+        perror("actuator log (starting from the zero pose)");
+    }
+    g_obs = g_last;
+    dg_exam_rules_default(&g_rules);
+    struct sigaction sa = {.sa_handler = on_rearm};
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGUSR1, &sa, NULL); /* operator re-arm, no SA_RESTART so MsgReceive returns EINTR */
 
     int coid = ConnectAttach(0, 0, att->chid, _NTO_SIDE_CHANNEL, 0);
     if (coid == -1) { perror("ConnectAttach"); return 1; }
@@ -321,6 +384,9 @@ int main(int argc, char **argv) {
                 /* Only the connection that said hello loses trust: a replacement's hello
                    can get here before the old client's disconnect. */
                 if (rx.pulse.scoid == g_client_scoid) g_client_scoid = -1;
+                /* The connection that failed is gone. QNX may hand its id to the next client, so
+                   forget it, or a fresh AI that gets the same id couldn't clear the STOP. */
+                if (rx.pulse.scoid == g_latched_scoid) g_latched_scoid = -1;
                 if (rx.pulse.scoid == g_cand_scoid) {
                     g_cand_scoid = -1;
                     g_cand_rcvid = -1;
@@ -331,6 +397,14 @@ int main(int argc, char **argv) {
             default:
                 break;
             }
+            continue;
+        }
+        if (info.srcmsglen < (long)sizeof rx.type) {
+            MsgError(rcvid, EBADMSG);
+            continue;
+        }
+        if ((rx.type == DG_MSG_HELLO || rx.type == DG_MSG_ACTION) && info.srcmsglen < (long)sizeof(dg_msg)) {
+            MsgError(rcvid, EBADMSG); /* Too short to be one of ours. Never read past what was sent. */
             continue;
         }
         if (rx.type == _IO_CONNECT) {
@@ -362,6 +436,15 @@ int main(int argc, char **argv) {
                 reply_frame(rcvid, g_frame, DG_ST_OK); /* A candidate resyncing stays a candidate. */
                 continue;
             }
+            if (g_client_scoid != -1 && info.scoid != g_client_scoid && g_consecutive == 0) {
+                /* A healthy driver is connected. Nothing takes over a working AI. A replacement
+                   only gets in once the old one is gone or has missed a frame. */
+                atomic_fetch_add(&g_log->rejected_takeover, 1);
+                reply_frame(rcvid, g_frame, DG_ST_REJECTED);
+                continue;
+            }
+            /* A fresh AI process clears a latched STOP. The one that failed can't clear it itself. */
+            if (g_latched && info.scoid != g_latched_scoid) clear_latch();
             g_client_scoid = info.scoid;
             atomic_fetch_add(&g_log->hellos, 1);
             reply_frame(rcvid, g_frame, DG_ST_OK);
