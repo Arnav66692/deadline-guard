@@ -46,7 +46,7 @@ static void usage(void) {
             "  [--crash-after N] [--hang-after N] [--late-every K --late-ms X]\n"
             "  [--bad-every K] [--hog] [--try-actuator N]\n"
             "  [--role driver|candidate] [--step N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n"
-            "  [--nn 1|2] [--goal-seed N] [--stats-every N] [--nn-think-ms N]\n");
+            "  [--nn 1|2] [--goal-seed N] [--stats-every N] [--nn-think-ms N] [--stale-obs-every K]\n");
 }
 
 static int cmp_u64(const void *a, const void *b) {
@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
     long prio = 10, cpu = -1, work_ms = 5, crash_after = 0, hang_after = 0;
     long late_every = 0, late_ms = 0, bad_every = 0, try_n = 0;
     long step = 45, amp = 900, drift = 0, slow_ms = 25, bias = 0;
-    long nn = 0, goal_seed = 1, stats_every = 1000, nn_think_ms = 0;
+    long nn = 0, goal_seed = 1, stats_every = 1000, nn_think_ms = 0, stale_obs_every = 0;
     int do_hog = 0, role = DG_ROLE_DRIVER;
     const char *pid_file = NULL;
 
@@ -101,7 +101,7 @@ int main(int argc, char **argv) {
         {"try-actuator", 1, 0, 't'}, {"pid-file", 1, 0, 'f'}, {"role", 1, 0, 'r'},
         {"step", 1, 0, 's'},        {"amp", 1, 0, 'a'},      {"drift", 1, 0, 'd'}, {"slow-ms", 1, 0, 'S'},
         {"bias", 1, 0, 'B'},        {"nn", 1, 0, 'n'},       {"goal-seed", 1, 0, 'G'},
-        {"stats-every", 1, 0, 'E'}, {"nn-think-ms", 1, 0, 'K'}, {0, 0, 0, 0}};
+        {"stats-every", 1, 0, 'E'}, {"nn-think-ms", 1, 0, 'K'}, {"stale-obs-every", 1, 0, 'O'}, {0, 0, 0, 0}};
     int o;
     while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
         switch (o) {
@@ -126,6 +126,7 @@ int main(int argc, char **argv) {
         case 'G': goal_seed = strtol(optarg, NULL, 10); break;
         case 'E': stats_every = strtol(optarg, NULL, 10); break;
         case 'K': nn_think_ms = strtol(optarg, NULL, 10); break;
+        case 'O': stale_obs_every = strtol(optarg, NULL, 10); break;
         default: usage(); return 2;
         }
     }
@@ -173,6 +174,9 @@ int main(int argc, char **argv) {
     m.subtype = (uint16_t)role;
     dg_reply r;
     if (MsgSend(coid, &m, sizeof m, &r, sizeof r) == -1) { perror("hello"); return 1; }
+    uint64_t t_obs = dg_now_ns();
+    /* The previous observation, kept for the stale-input fault. */
+    dg_reply old = r;
 
     long drifted = 0;
     long accepted = 0; /* A late answer gets discarded, so count what the supervisor took. */
@@ -193,6 +197,14 @@ int main(int argc, char **argv) {
         m.type = DG_MSG_ACTION;
         m.subtype = 0;
         m.frame = r.frame;
+        m.obs_frame = r.obs_frame;
+        m.t_obs_ns = t_obs;
+        /* A pipeline that lags one observation: plans from the last one, honestly stamped. */
+        dg_reply now_r = r;
+        if (stale_obs_every && n % stale_obs_every == 0 && old.obs_frame != r.obs_frame) {
+            r.obs = old.obs;
+            m.obs_frame = old.obs_frame;
+        }
         if (nn) {
             uint64_t t0 = dg_now_ns();
             int32_t goal[DG_JOINTS], move[DG_JOINTS];
@@ -207,6 +219,8 @@ int main(int argc, char **argv) {
         } else {
             plan_move(r.frame, &r.obs, (int32_t)step, (int32_t)amp, &m.pose);
         }
+        r = now_r;
+        old = r;
         drifted += drift; /* A slowly worsening model: each move a little further off. */
         for (int j = 0; j < DG_JOINTS; j++) m.pose.joint[j] += (int32_t)(drifted + bias);
         if ((bad_every && n % bad_every == 0) || g_bad_once) {
@@ -215,10 +229,12 @@ int main(int argc, char **argv) {
             m.pose.joint[1] = -2000000000;
         }
         sigprocmask(SIG_BLOCK, &console_sigs, NULL);
+        m.t_send_ns = dg_now_ns();
         int sent = MsgSend(coid, &m, sizeof m, &r, sizeof r);
         int send_errno = errno;
         sigprocmask(SIG_UNBLOCK, &console_sigs, NULL);
         errno = send_errno;
+        t_obs = dg_now_ns();
         if (sent == -1) {
             if (errno != EINTR) {
                 perror("action");
@@ -233,6 +249,7 @@ int main(int argc, char **argv) {
                 perror("hello");
                 return 1;
             }
+            t_obs = dg_now_ns();
             continue;
         }
         if (r.status == DG_ST_OK) accepted++;

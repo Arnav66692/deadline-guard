@@ -92,7 +92,7 @@ int main(int argc, char **argv) {
                "\"speed_permille\": %llu, \"slack_avg_us\": %llu, \"speed_limited\": %llu, "
                "\"exam\": {\"active\": %s, \"count\": %llu, \"frames\": %llu, \"min_frames\": %llu, \"missed\": %llu, "
                "\"out_of_env\": %llu, \"mean_div\": %llu, \"verdict\": \"%s\", \"why\": \"%s\", "
-               "\"pose\": [%d, %d, %d, %d]}, \"cmds\": [",
+               "\"pose\": [%d, %d, %d, %d]}, ",
                (unsigned long long)dg_now_ns(), (unsigned long long)atomic_load(&S->current_frame),
                (unsigned long long)(S->period_ns / 1000), (unsigned long long)atomic_load(&S->ai_cmds),
                (unsigned long long)atomic_load(&S->fallbacks), (unsigned long long)atomic_load(&S->stale),
@@ -109,6 +109,15 @@ int main(int argc, char **argv) {
                (unsigned long long)(ex.scored ? ex.div_sum / ex.scored : 0),
                verdict == DG_EXAM_PASS ? "PASS" : verdict == DG_EXAM_FAIL ? "FAIL" : "RUNNING", why, cp.joint[0],
                cp.joint[1], cp.joint[2], cp.joint[3]);
+        /* Why the guard stepped in, and what it did: {"missed": [pass, clamp, hold, stop], ...} */
+        printf("\"stale_input\": %llu, \"outcome\": {", (unsigned long long)atomic_load(&S->rejected_stale_input));
+        for (int w = 0; w < DG_WHY_COUNT; w++) {
+            printf("%s\"%s\": [", w ? ", " : "", dg_why_name((dg_why)w));
+            for (int d = 0; d < DG_DO_COUNT; d++)
+                printf("%s%llu", d ? ", " : "", (unsigned long long)atomic_load(&S->outcome[w][d]));
+            printf("]");
+        }
+        printf("}, \"cmds\": [");
         for (uint64_t i = act_seen; i < head; i++) {
             const dg_act_entry *e = &A->e[i % DG_RING];
             printf("%s{\"f\": %llu, \"k\": \"%s\", \"j\": [%d, %d, %d, %d]}", i == act_seen ? "" : ", ",

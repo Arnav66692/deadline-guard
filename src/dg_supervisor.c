@@ -28,6 +28,8 @@ static dg_sup_log *g_log;
 static dg_envelope g_env;
 static dg_pose g_last;
 static dg_pose g_obs; /* the pose both AIs were shown at this frame's tick */
+static uint64_t g_obs_frame; /* the frame at whose tick g_obs was taken */
+static dg_why g_frame_why = DG_WHY_MISSED; /* why this frame would fall back if it ends unserved */
 static int g_act_fd = -1;
 static uint64_t g_frame;
 static int g_started, g_served;
@@ -76,7 +78,11 @@ static void arm_next(uint64_t frame) {
     }
 }
 
-static void log_event(uint32_t type, uint32_t kind, uint64_t frame, uint64_t deadline, uint64_t done) {
+static void count_outcome(dg_why why, dg_do what) {
+    atomic_fetch_add(&g_log->outcome[why][what], 1);
+}
+
+static void log_event(uint32_t type, uint32_t kind, dg_why why, uint64_t frame, uint64_t deadline, uint64_t done) {
     uint64_t h = atomic_load_explicit(&g_log->head, memory_order_relaxed);
     dg_event *e = &g_log->ev[h % DG_RING];
     e->frame = frame;
@@ -84,6 +90,7 @@ static void log_event(uint32_t type, uint32_t kind, uint64_t frame, uint64_t dea
     e->done_ns = done;
     e->type = type;
     e->kind = kind;
+    e->why = why;
     atomic_store_explicit(&g_log->head, h + 1, memory_order_release);
 }
 
@@ -102,11 +109,12 @@ static void set_speed(void) {
     atomic_store(&g_log->slack_avg_ns, g_slack_avg_ns);
 }
 
-static void issue_fallback(uint64_t frame) {
+static void issue_fallback(uint64_t frame, dg_why why) {
     /* A missed frame means the AI is in trouble: restart from the slowest speed. */
     g_slack_avg_ns = 0;
     set_speed();
     dg_cmd_kind kind = g_latched ? DG_CMD_STOP : dg_fallback_kind(g_consecutive, g_stop_after);
+    if (g_latched) why = DG_WHY_LATCHED;
     g_consecutive++;
     if (kind == DG_CMD_STOP && !g_latched && g_latch_on) {
         g_latched = 1;
@@ -119,13 +127,14 @@ static void issue_fallback(uint64_t frame) {
     if (done >= dg_fallback_limit_ns(g_log->t0_ns, g_log->period_ns, frame))
         atomic_fetch_add(&g_log->late_fallbacks, 1);
     atomic_fetch_add(&g_log->fallbacks, 1);
-    log_event(DG_EV_FALLBACK, kind, frame, deadline, done);
+    log_event(DG_EV_FALLBACK, kind, why, frame, deadline, done);
+    count_outcome(why, dg_do_of_fallback(kind));
 }
 
 static void reply_frame(rcvid_t rcvid, uint64_t frame, uint32_t status) {
     /* Always the pose from this frame's tick, so every AI answering this frame, whenever it
        asks, plans from the same pose it will be judged against. */
-    dg_reply r = {.frame = frame, .status = status, .obs = g_obs};
+    dg_reply r = {.frame = frame, .status = status, .obs = g_obs, .obs_frame = g_obs_frame};
     MsgReply(rcvid, EOK, &r, sizeof r); /* The client may be gone already, that is fine. */
 }
 
@@ -159,7 +168,7 @@ static void on_tick(void) {
         /* Normally one frame. More means the supervisor itself overran, and each
            extra fallback is then logged late and counted against us. */
         for (uint64_t f = g_frame; f < k; f++) {
-            if (!(f == g_frame && g_served)) issue_fallback(f);
+            if (!(f == g_frame && g_served)) issue_fallback(f, f == g_frame ? g_frame_why : DG_WHY_MISSED);
         }
     }
     if (g_rearm) {
@@ -170,8 +179,10 @@ static void on_tick(void) {
     g_cand_served = 0;
     g_drv_moved = 0;
     g_obs = g_last;
+    g_obs_frame = k;
     g_frame = k;
     g_served = 0;
+    g_frame_why = DG_WHY_MISSED;
     atomic_store(&g_log->current_frame, k);
     arm_next(k);
     if (g_pending_rcvid != -1) {
@@ -214,6 +225,7 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
     /* QNX message passing makes a server inherit its client's priority. Without this the
        supervisor would judge and forward the action at the AI's own low priority. */
     pthread_setschedprio(pthread_self(), g_prio);
+    uint64_t t_recv = dg_now_ns();
     /* The timer pulse lands up to one clock tick after the boundary. An action arriving
        in that gap is already past its deadline, so close the frame before judging it. */
     if (g_started && dg_now_ns() >= dg_deadline_ns(g_log->t0_ns, g_log->period_ns, g_frame)) on_tick();
@@ -226,6 +238,7 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
         if (g_latched) {
             /* STOP holds. The move is refused, and the AI waits for the next frame like any other. */
             atomic_fetch_add(&g_log->rejected_stopped, 1);
+            g_frame_why = DG_WHY_LATCHED;
             if (g_pending_rcvid != -1) {
                 reply_frame(rcvid, g_frame, DG_ST_REJECTED);
                 return;
@@ -235,10 +248,18 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
             g_pending_status = DG_ST_REJECTED;
             return;
         }
+        if (!dg_input_fresh(m->obs_frame, g_frame)) {
+            /* Planned from an older pose than this frame's. The AI may retry this frame. */
+            atomic_fetch_add(&g_log->rejected_stale_input, 1);
+            g_frame_why = DG_WHY_STALE_INPUT;
+            reply_frame(rcvid, g_frame, DG_ST_REJECTED);
+            return;
+        }
         if (!dg_action_in_time(g_log->t0_ns, g_log->period_ns, g_frame, g_guard_ns, dg_now_ns())) {
             /* Too close to the deadline to promise it arrives in time. The frame stays
                unserved, so the tick issues a fallback. */
             atomic_fetch_add(&g_log->guard_rejected, 1);
+            g_frame_why = DG_WHY_GUARD_BAND;
             reply_frame(rcvid, g_frame, DG_ST_REJECTED);
             return;
         }
@@ -247,12 +268,16 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
         g_slack_avg_ns = (3 * g_slack_avg_ns + slack) / 4;
         set_speed();
         dg_pose bounded, out;
+        dg_why why = DG_WHY_NONE;
         if (dg_envelope_apply(&g_env, &g_last, &m->pose, &bounded) > 0) {
             atomic_fetch_add(&g_log->clamped, 1);
-            log_event(DG_EV_CLAMPED, DG_CMD_AI, m->frame, 0, now);
+            log_event(DG_EV_CLAMPED, DG_CMD_AI, DG_WHY_LIMITS, m->frame, 0, now);
+            why = DG_WHY_LIMITS;
         }
-        if (dg_envelope_apply_scaled(&g_env, &g_last, &bounded, &out, (uint32_t)atomic_load(&g_log->speed_permille)) > 0)
+        if (dg_envelope_apply_scaled(&g_env, &g_last, &bounded, &out, (uint32_t)atomic_load(&g_log->speed_permille)) > 0) {
             atomic_fetch_add(&g_log->speed_limited, 1);
+            if (why == DG_WHY_NONE) why = DG_WHY_SPEED;
+        }
         g_drv_req = bounded;
         g_drv_moved = 1;
         if (command(g_frame, DG_CMD_AI, &out) == 0) {
@@ -261,6 +286,14 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
             g_consecutive = 0;
             atomic_fetch_add(&g_log->ai_cmds, 1);
             atomic_store(&g_log->last_ai_frame, g_frame);
+            count_outcome(why, why == DG_WHY_NONE ? DG_DO_PASS : DG_DO_CLAMP);
+            uint64_t h = atomic_load_explicit(&g_log->tm_head, memory_order_relaxed);
+            g_log->tm[h % DG_TIMING_RING] = (dg_timing){.frame = g_frame, .t_obs_ns = m->t_obs_ns,
+                                                         .t_send_ns = m->t_send_ns, .t_recv_ns = t_recv,
+                                                         .t_done_ns = dg_now_ns()};
+            atomic_store_explicit(&g_log->tm_head, h + 1, memory_order_release);
+        } else {
+            g_frame_why = DG_WHY_HANDOFF;
         }
         g_pending_rcvid = rcvid; /* Released at the next tick. */
         g_pending_scoid = scoid;
@@ -268,7 +301,7 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
     }
     case DG_STALE:
         atomic_fetch_add(&g_log->stale, 1);
-        log_event(DG_EV_STALE, DG_CMD_AI, m->frame, 0, dg_now_ns());
+        log_event(DG_EV_STALE, DG_CMD_AI, DG_WHY_MISSED, m->frame, 0, dg_now_ns());
         reply_frame(rcvid, g_frame, DG_ST_STALE);
         return;
     case DG_NO_HELLO:

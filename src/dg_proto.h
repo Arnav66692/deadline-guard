@@ -24,6 +24,9 @@ typedef struct {
     uint32_t pad;
     uint64_t frame;
     dg_pose pose;
+    uint64_t obs_frame; /* the frame whose observation this move was computed from */
+    uint64_t t_obs_ns;  /* when the policy received that observation */
+    uint64_t t_send_ns; /* when the policy sent this move */
 } dg_msg;
 
 typedef struct {
@@ -31,6 +34,7 @@ typedef struct {
     uint32_t status;
     uint32_t pad;
     dg_pose obs;    /* the pose last commanded at the actuator, what both AIs see */
+    uint64_t obs_frame; /* the frame at whose tick obs was taken */
 } dg_reply;
 
 /* What the supervisor writes to the actuator. */
@@ -50,7 +54,19 @@ typedef struct {
     uint64_t done_ns;
     uint32_t type;
     uint32_t kind;
+    uint32_t why; /* dg_why */
+    uint32_t pad;
 } dg_event;
+
+/* Where the time went for one accepted driver move. All CLOCK_MONOTONIC on one machine. */
+#define DG_TIMING_RING (1u << 14)
+typedef struct {
+    uint64_t frame;
+    uint64_t t_obs_ns;  /* policy got its observation */
+    uint64_t t_send_ns; /* policy sent the move */
+    uint64_t t_recv_ns; /* supervisor started judging it */
+    uint64_t t_done_ns; /* write to the actuator returned */
+} dg_timing;
 
 typedef struct {
     atomic_uint_fast64_t head;
@@ -89,6 +105,11 @@ typedef struct {
     atomic_uint_fast64_t exam_scored;
     atomic_uint_fast64_t exam_stale;
     atomic_uint_fast64_t exam_count;     /* exams started since boot */
+    /* Every frame and every refused move gets a reason and a response. outcome[why][do]. */
+    atomic_uint_fast64_t outcome[DG_WHY_COUNT][DG_DO_COUNT];
+    atomic_uint_fast64_t rejected_stale_input;
+    atomic_uint_fast64_t tm_head;
+    dg_timing tm[DG_TIMING_RING];
     dg_pose cand_pose;                   /* the candidate's last move, for the console's ghost arm */
     uint64_t t0_ns;
     uint64_t period_ns;

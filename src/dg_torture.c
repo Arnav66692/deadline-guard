@@ -429,6 +429,118 @@ static void run_latch(long trials, int *all_ok) {
     if (!ok) *all_ok = 0;
 }
 
+static uint64_t outcome_sum(dg_why w) {
+    uint64_t n = 0;
+    for (int d = 0; d < DG_DO_COUNT; d++) n += sup_counter(&S->outcome[w][d]);
+    return n;
+}
+
+/* Runs one policy until `counter` has risen by `want` or time runs out. Returns the rise. */
+static uint64_t drive_until(const char *const *args, const atomic_uint_fast64_t *counter, uint64_t want, long frames_max) {
+    rearm_if_latched();
+    uint64_t c0 = sup_counter(counter);
+    pid_t p = spawn_prog("dg_policy", args, g_on_policy);
+    uint64_t give_up = dg_now_ns() + (uint64_t)frames_max * S->period_ns;
+    while (sup_counter(counter) - c0 < want && dg_now_ns() < give_up) dg_sleep_ms(5);
+    reap(p);
+    wait_frame(sup_counter(&S->current_frame) + 3, 2000);
+    return sup_counter(counter) - c0;
+}
+
+/* Every intervention is labelled with the right reason. One check per reason we can cause on purpose,
+   and a clean drive whose interventions must stay under 1% of frames. */
+static void run_why(long trials, int *all_ok) {
+    const char *late[] = {"--late-every", "4", "--late-ms", "40", NULL};
+    const char *stale[] = {"--stale-obs-every", "3", NULL};
+    const char *bad[] = {"--bad-every", "3", NULL};
+    uint64_t m0 = outcome_sum(DG_WHY_MISSED);
+    uint64_t missed_hold = drive_until(late, &S->outcome[DG_WHY_MISSED][DG_DO_HOLD], (uint64_t)trials, trials * 12);
+    uint64_t missed = outcome_sum(DG_WHY_MISSED) - m0;
+    uint64_t a0 = sup_counter(&S->ai_cmds);
+    uint64_t stale_in = drive_until(stale, &S->rejected_stale_input, (uint64_t)trials, trials * 8);
+    uint64_t stale_moved = sup_counter(&S->ai_cmds) - a0;
+    uint64_t limits = drive_until(bad, &S->outcome[DG_WHY_LIMITS][DG_DO_CLAMP], (uint64_t)trials, trials * 8);
+
+    long frames = trials < 300 ? 300 : trials;
+    uint64_t before[DG_WHY_COUNT], pass0 = sup_counter(&S->outcome[DG_WHY_NONE][DG_DO_PASS]);
+    for (int w = 0; w < DG_WHY_COUNT; w++) before[w] = outcome_sum((dg_why)w);
+    uint64_t passed = drive_until(NULL, &S->outcome[DG_WHY_NONE][DG_DO_PASS], (uint64_t)frames, frames * 3);
+    uint64_t clean_bad = 0;
+    printf("why clean drive, per 1000 frames:");
+    for (int w = 1; w < DG_WHY_COUNT; w++) {
+        uint64_t n = outcome_sum((dg_why)w) - before[w];
+        if (w != DG_WHY_SPEED) clean_bad += n;
+        printf(" %s %.1f", dg_why_name((dg_why)w), passed ? 1000.0 * (double)n / (double)passed : 0.0);
+    }
+    printf(" (pass %llu)\n", (unsigned long long)(sup_counter(&S->outcome[DG_WHY_NONE][DG_DO_PASS]) - pass0));
+
+    int ok = missed_hold >= (uint64_t)trials && stale_in >= (uint64_t)trials && stale_moved > 0 &&
+             limits >= (uint64_t)trials && passed >= (uint64_t)frames && clean_bad * 100 <= (uint64_t)frames;
+    printf("why %s: missed %llu (hold %llu), stale_input %llu (AI still drove %llu frames), limits %llu, "
+           "clean interventions %llu in %llu frames\n",
+           ok ? "PASS" : "FAIL", (unsigned long long)missed, (unsigned long long)missed_hold, (unsigned long long)stale_in,
+           (unsigned long long)stale_moved, (unsigned long long)limits, (unsigned long long)clean_bad,
+           (unsigned long long)passed);
+    fflush(stdout);
+    if (!ok) *all_ok = 0;
+}
+
+static int cmp_i64(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* Where the time goes in a frame, by stage. Reported, not scored. */
+static void run_timing(long frames) {
+    enum { RELEASE, INFER, HANDOFF, TO_ACT, WRITE_BACK, SLACK, NSTAGE };
+    static const char *name[NSTAGE] = {"release", "inference", "handoff", "guard_to_actuator", "write_return", "slack"};
+    int64_t *v[NSTAGE];
+    for (int s = 0; s < NSTAGE; s++) v[s] = calloc((size_t)frames, sizeof(int64_t));
+    rearm_if_latched();
+    uint64_t act0 = atomic_load_explicit(&A->head, memory_order_acquire);
+    uint64_t tm0 = atomic_load_explicit(&S->tm_head, memory_order_acquire);
+    const char *args[] = {"--nn", "1", "--nn-think-ms", "0", NULL};
+    pid_t p = spawn_prog("dg_policy", args, g_on_policy);
+    uint64_t give_up = dg_now_ns() + (uint64_t)(frames * 3 + 200) * S->period_ns;
+    while (atomic_load(&S->tm_head) - tm0 < (uint64_t)frames + 5 && dg_now_ns() < give_up) dg_sleep_ms(10);
+    reap(p);
+    uint64_t tm1 = atomic_load_explicit(&S->tm_head, memory_order_acquire);
+    uint64_t act1 = atomic_load_explicit(&A->head, memory_order_acquire);
+    long n = 0;
+    uint64_t ai = act0;
+    for (uint64_t i = tm0 + 5; i < tm1 && n < frames; i++) { /* skip the start-up frames */
+        const dg_timing *t = &S->tm[i % DG_TIMING_RING];
+        while (ai < act1 && A->e[ai % DG_RING].cmd.frame < t->frame) ai++;
+        if (ai >= act1) break;
+        const dg_act_entry *e = &A->e[ai % DG_RING];
+        if (e->cmd.frame != t->frame || e->cmd.kind != DG_CMD_AI) continue;
+        uint64_t start = S->t0_ns + t->frame * S->period_ns;
+        v[RELEASE][n] = (int64_t)(t->t_obs_ns - start);
+        v[INFER][n] = (int64_t)(t->t_send_ns - t->t_obs_ns);
+        v[HANDOFF][n] = (int64_t)(t->t_recv_ns - t->t_send_ns);
+        v[TO_ACT][n] = (int64_t)(e->recv_ns - t->t_recv_ns);
+        v[WRITE_BACK][n] = (int64_t)(t->t_done_ns - e->recv_ns);
+        v[SLACK][n] = (int64_t)(start + S->period_ns - t->t_done_ns);
+        n++;
+    }
+    char path[256];
+    snprintf(path, sizeof path, "%s/timing.json", g_out);
+    FILE *f = fopen(path, "w");
+    if (f) fprintf(f, "{\"frames\": %ld, \"period_us\": %llu", n, (unsigned long long)(S->period_ns / 1000));
+    printf("timing over %ld frames, microseconds (p50 / p99 / max):", n);
+    for (int s = 0; s < NSTAGE && n > 0; s++) {
+        qsort(v[s], (size_t)n, sizeof(int64_t), cmp_i64);
+        long long p50 = v[s][n / 2] / 1000, p99 = v[s][(n * 99) / 100] / 1000, mx = v[s][n - 1] / 1000;
+        if (s == SLACK) mx = v[s][0] / 1000; /* for slack the worst case is the smallest */
+        printf(" %s %lld/%lld/%lld", name[s], p50, p99, mx);
+        if (f) fprintf(f, ", \"%s\": {\"p50\": %lld, \"p99\": %lld, \"worst\": %lld}", name[s], p50, p99, mx);
+    }
+    printf("\n");
+    if (f) { fprintf(f, "}\n"); fclose(f); }
+    for (int s = 0; s < NSTAGE; s++) free(v[s]);
+    fflush(stdout);
+}
+
 /* SLM owns the policy. Kill it and require a new process whose actions are accepted again. */
 static void run_slm(long trials, int *all_ok) {
     stage s;
@@ -939,6 +1051,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "speed")) run_speed(trials, &all_ok);
         else if (!strcmp(f, "latch")) run_latch(trials, &all_ok);
         else if (!strcmp(f, "drive")) run_drive(trials, &all_ok);
+        else if (!strcmp(f, "why")) run_why(trials, &all_ok);
+        else if (!strcmp(f, "timing")) run_timing(trials);
         else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
         else if (!strcmp(f, "exam-diag")) run_exam_diag(trials);
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }

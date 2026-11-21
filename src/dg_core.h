@@ -51,6 +51,30 @@ int dg_action_in_time(uint64_t t0_ns, uint64_t period_ns, uint64_t frame, uint64
 /* Hold for the first stop_after consecutive fallbacks, then stop. */
 dg_cmd_kind dg_fallback_kind(uint32_t consecutive, uint32_t stop_after);
 
+/* Why the guard stepped in on a frame, kept apart from what it did about it. */
+typedef enum {
+    DG_WHY_NONE = 0,    /* nothing wrong, the move passed */
+    DG_WHY_MISSED,      /* no move arrived before the deadline */
+    DG_WHY_GUARD_BAND,  /* a move arrived, but inside the time reserved for the guard */
+    DG_WHY_STALE_INPUT, /* the move was computed from an older observation than this frame's */
+    DG_WHY_LIMITS,      /* the move left the envelope or stepped too far */
+    DG_WHY_SPEED,       /* the deadline-aware speed limit cut the step */
+    DG_WHY_LATCHED,     /* STOP is latched, moves are refused */
+    DG_WHY_HANDOFF,     /* the write to the actuator failed */
+    DG_WHY_COUNT
+} dg_why;
+
+typedef enum { DG_DO_PASS = 0, DG_DO_CLAMP, DG_DO_HOLD, DG_DO_STOP, DG_DO_COUNT } dg_do;
+
+const char *dg_why_name(dg_why w);
+const char *dg_do_name(dg_do d);
+
+/* What a fallback command means as a response. */
+dg_do dg_do_of_fallback(dg_cmd_kind kind);
+
+/* True if a move computed from the observation of obs_frame may be used in frame. */
+int dg_input_fresh(uint64_t obs_frame, uint64_t frame);
+
 dg_verdict dg_classify(int client_ok, uint64_t current_frame, uint64_t action_frame, int served);
 
 /* Deadline-aware speed limit. Returns the allowed fraction of max_step in permille:
