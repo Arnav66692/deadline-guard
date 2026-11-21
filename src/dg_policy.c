@@ -46,7 +46,7 @@ static void usage(void) {
             "  [--crash-after N] [--hang-after N] [--late-every K --late-ms X]\n"
             "  [--bad-every K] [--hog] [--try-actuator N]\n"
             "  [--role driver|candidate] [--step N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n"
-            "  [--nn 1|2] [--goal-seed N] [--stats-every N] [--nn-think-ms N] [--stale-obs-every K]\n");
+            "  [--nn 1|2] [--goal-seed N] [--stats-every N] [--nn-think-ms N] [--stale-obs-every K] [--wall]\n");
 }
 
 static int cmp_u64(const void *a, const void *b) {
@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
     long late_every = 0, late_ms = 0, bad_every = 0, try_n = 0;
     long step = 45, amp = 900, drift = 0, slow_ms = 25, bias = 0;
     long nn = 0, goal_seed = 1, stats_every = 1000, nn_think_ms = 0, stale_obs_every = 0;
-    int do_hog = 0, role = DG_ROLE_DRIVER;
+    int do_hog = 0, role = DG_ROLE_DRIVER, wall = 0;
     const char *pid_file = NULL;
 
     static struct option opts[] = {
@@ -101,7 +101,7 @@ int main(int argc, char **argv) {
         {"try-actuator", 1, 0, 't'}, {"pid-file", 1, 0, 'f'}, {"role", 1, 0, 'r'},
         {"step", 1, 0, 's'},        {"amp", 1, 0, 'a'},      {"drift", 1, 0, 'd'}, {"slow-ms", 1, 0, 'S'},
         {"bias", 1, 0, 'B'},        {"nn", 1, 0, 'n'},       {"goal-seed", 1, 0, 'G'},
-        {"stats-every", 1, 0, 'E'}, {"nn-think-ms", 1, 0, 'K'}, {"stale-obs-every", 1, 0, 'O'}, {0, 0, 0, 0}};
+        {"stats-every", 1, 0, 'E'}, {"nn-think-ms", 1, 0, 'K'}, {"stale-obs-every", 1, 0, 'O'}, {"wall", 0, 0, 'W'}, {0, 0, 0, 0}};
     int o;
     while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
         switch (o) {
@@ -127,6 +127,7 @@ int main(int argc, char **argv) {
         case 'E': stats_every = strtol(optarg, NULL, 10); break;
         case 'K': nn_think_ms = strtol(optarg, NULL, 10); break;
         case 'O': stale_obs_every = strtol(optarg, NULL, 10); break;
+        case 'W': wall = 1; break;
         default: usage(); return 2;
         }
     }
@@ -216,6 +217,10 @@ int main(int argc, char **argv) {
                 print_stats((int)nn, infer_ns, infer_n);
                 infer_n = 0;
             }
+        } else if (wall) {
+            /* Valid-looking full steps toward the nearer end stop, every frame. */
+            for (int j = 0; j < DG_JOINTS; j++)
+                m.pose.joint[j] = r.obs.joint[j] + (r.obs.joint[j] >= 0 ? (int32_t)step : -(int32_t)step);
         } else {
             plan_move(r.frame, &r.obs, (int32_t)step, (int32_t)amp, &m.pose);
         }

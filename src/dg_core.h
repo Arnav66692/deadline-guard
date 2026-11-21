@@ -61,6 +61,7 @@ typedef enum {
     DG_WHY_SPEED,       /* the deadline-aware speed limit cut the step */
     DG_WHY_LATCHED,     /* STOP is latched, moves are refused */
     DG_WHY_HANDOFF,     /* the write to the actuator failed */
+    DG_WHY_STOP_ROOM,   /* the joint couldn't brake before its end stop after this move */
     DG_WHY_COUNT
 } dg_why;
 

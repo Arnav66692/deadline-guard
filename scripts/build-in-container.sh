@@ -21,7 +21,7 @@ OUT=$ROOT/build/$ARCH
 mkdir -p "$OUT"
 CFLAGS="-V$VARIANT -std=gnu11 -O2 -g -Wall -Wextra -Werror -D_QNX_SOURCE -I$ROOT/src"
 for prog in dg_supervisor dg_actuator dg_policy dg_torture dg_status; do
-  qcc $CFLAGS -o "$OUT/$prog" "$ROOT/src/$prog.c" $ROOT/src/dg_core.c $ROOT/src/dg_nn.c -lm
+  qcc $CFLAGS -o "$OUT/$prog" "$ROOT/src/$prog.c" $ROOT/src/dg_core.c $ROOT/src/dg_nn.c $ROOT/src/dg_joint.c -lm
 done
 qcc -V >"$OUT/QCC_VERSION" 2>&1 || true
 file "$OUT/dg_supervisor"
@@ -29,7 +29,7 @@ file "$OUT/dg_supervisor"
 [ "$ARCH" = x86_64 ] || { echo "images and mutants are x86_64 QEMU only"; exit 2; }
 if [ "$what" = mutants ]; then
   for d in $ROOT/build/mutants/*/; do
-    qcc $CFLAGS -Wno-unused -Wno-unused-parameter -Wno-unused-but-set-variable -o "$d/dg_supervisor" "$d/dg_supervisor.c" $ROOT/src/dg_core.c
+    qcc $CFLAGS -Wno-unused -Wno-unused-parameter -Wno-unused-but-set-variable -o "$d/dg_supervisor" "$d/dg_supervisor.c" $ROOT/src/dg_core.c $ROOT/src/dg_joint.c -lm
   done
   ls $ROOT/build/mutants/*/dg_supervisor
   echo "MUTANTS OK"

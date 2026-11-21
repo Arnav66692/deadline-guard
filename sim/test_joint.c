@@ -1,7 +1,7 @@
-/* cc -Wall -Wextra -Werror test_joint.c joint.c -lm */
+/* cc -Wall -Wextra -Werror -I../src test_joint.c ../src/dg_joint.c -lm */
 #include <math.h>
 #include <stdio.h>
-#include "joint.h"
+#include "dg_joint.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -42,6 +42,29 @@ int main(void) {
     CHECK(jt_room_ok(&g, (jt_state){900, -20}, 880, 850));
     /* Mirror image at the negative end. */
     CHECK(!jt_room_ok(&g, (jt_state){-900, -50}, -950, -1000));
+
+    /* Kinematic version, for the QNX actuator. */
+    CHECK(jt_room_ok_kin(&g, 0, 50));
+    CHECK(jt_room_ok_kin(&g, 700, 745));  /* braking from 45 adds 180: stops at 925 */
+    CHECK(!jt_room_ok_kin(&g, 800, 845)); /* stops at 1025 */
+    CHECK(!jt_room_ok_kin(&g, 940, 985)); /* 45 per frame at 985 can't stop by 990 */
+    CHECK(jt_room_ok_kin(&g, 990, 990));
+    CHECK(!jt_room_ok_kin(&g, 990, 995));
+    CHECK(jt_room_ok_kin(&g, 1000, 960)); /* moving inward from past the margin passes */
+    c = jt_room_clamp_kin(&g, 940, 985, &changed);
+    CHECK(changed && c >= 940 && c < 985 && jt_room_ok_kin(&g, 940, c) && !jt_room_ok_kin(&g, 940, c + 1));
+    c = jt_room_clamp_kin(&g, 995, 1000, &changed);
+    CHECK(changed && c == 995); /* nothing passes, stay put */
+    CHECK(!jt_room_ok_kin(&g, -940, -985));
+    /* Driving at the wall with the clamp never leaves room. */
+    int pos = 0, worst = 0;
+    for (int k = 0; k < 200; k++) {
+        int nxt = jt_room_clamp_kin(&g, pos, pos + 45, &changed);
+        CHECK(jt_stop_point(nxt, nxt - pos, 5) <= 990);
+        pos = nxt;
+        if (pos > worst) worst = pos;
+    }
+    CHECK(worst <= 990);
 
     printf(fails ? "joint tests FAILED (%d)\n" : "joint tests OK\n", fails);
     return fails != 0;

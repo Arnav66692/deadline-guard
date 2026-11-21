@@ -1,4 +1,4 @@
-#include "joint.h"
+#include "dg_joint.h"
 #include <math.h>
 
 static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -40,6 +40,24 @@ int jt_room_clamp(const jt_room *g, jt_state s, double pending, int brake_cmd, i
     while (ok != bad && (ok - bad > 1 || bad - ok > 1)) {
         int mid = ok + (bad - ok) / 2;
         if (jt_room_ok(g, s, pending, mid)) ok = mid;
+        else bad = mid;
+    }
+    return ok;
+}
+
+int jt_room_ok_kin(const jt_room *g, int last, int cmd) {
+    return inside(g, cmd) && inside(g, jt_stop_point(cmd, (double)cmd - last, g->brake));
+}
+
+int jt_room_clamp_kin(const jt_room *g, int last, int cmd, int *changed) {
+    *changed = 0;
+    if (jt_room_ok_kin(g, last, cmd)) return cmd;
+    *changed = 1;
+    if (!jt_room_ok_kin(g, last, last)) return last;
+    int ok = last, bad = cmd;
+    while (ok - bad > 1 || bad - ok > 1) {
+        int mid = ok + (bad - ok) / 2;
+        if (jt_room_ok_kin(g, last, mid)) ok = mid;
         else bad = mid;
     }
     return ok;

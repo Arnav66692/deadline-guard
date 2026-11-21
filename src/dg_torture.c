@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include "dg_joint.h"
 #include "dg_os.h"
 #include "dg_proto.h"
 
@@ -448,7 +449,8 @@ static uint64_t drive_until(const char *const *args, const atomic_uint_fast64_t 
 }
 
 /* Every intervention is labelled with the right reason. One check per reason we can cause on purpose,
-   and a clean drive whose interventions must stay under 1% of frames. */
+   and a clean drive whose fault interventions must stay under 1% of frames. The speed limit and the
+   stopping room shape normal driving, so they're reported but not counted as faults. */
 static void run_why(long trials, int *all_ok) {
     const char *late[] = {"--late-every", "4", "--late-ms", "40", NULL};
     const char *stale[] = {"--stale-obs-every", "3", NULL};
@@ -469,7 +471,7 @@ static void run_why(long trials, int *all_ok) {
     printf("why clean drive, per 1000 frames:");
     for (int w = 1; w < DG_WHY_COUNT; w++) {
         uint64_t n = outcome_sum((dg_why)w) - before[w];
-        if (w != DG_WHY_SPEED) clean_bad += n;
+        if (w != DG_WHY_SPEED && w != DG_WHY_STOP_ROOM) clean_bad += n; /* shaping, not faults */
         printf(" %s %.1f", dg_why_name((dg_why)w), passed ? 1000.0 * (double)n / (double)passed : 0.0);
     }
     printf(" (pass %llu)\n", (unsigned long long)(sup_counter(&S->outcome[DG_WHY_NONE][DG_DO_PASS]) - pass0));
@@ -481,6 +483,41 @@ static void run_why(long trials, int *all_ok) {
            ok ? "PASS" : "FAIL", (unsigned long long)missed, (unsigned long long)missed_hold, (unsigned long long)stale_in,
            (unsigned long long)stale_moved, (unsigned long long)limits, (unsigned long long)clean_bad,
            (unsigned long long)passed);
+    fflush(stdout);
+    if (!ok) *all_ok = 0;
+}
+
+/* Stopping room. Run against a supervisor started with -R 1. An AI drives every joint into the end stop.
+   From the actuator's own log, every AI command must pass the stopping-room rule against the command
+   before it: the arm, braking at the assumed rate from there, stops at least margin before the end stop. */
+static void run_room(long frames, int *all_ok) {
+    static const jt_room room = {.limit = 1000, .margin = 10, .vmax = 50, .up = 6, .brake = 5};
+    rearm_if_latched();
+    uint64_t act0 = atomic_load_explicit(&A->head, memory_order_acquire);
+    uint64_t sr0 = sup_counter(&S->outcome[DG_WHY_STOP_ROOM][DG_DO_CLAMP]);
+    const char *args[] = {"--wall", NULL};
+    pid_t p = spawn_prog("dg_policy", args, g_on_policy);
+    wait_frame(sup_counter(&S->current_frame) + (uint64_t)frames, (frames + 100) * 50);
+    reap(p);
+    uint64_t act1 = atomic_load_explicit(&A->head, memory_order_acquire);
+    long checked = 0, bad = 0;
+    int furthest = 0;
+    for (uint64_t i = act0 + 1; i < act1; i++) {
+        const dg_act_entry *e = &A->e[i % DG_RING], *b4 = &A->e[(i - 1) % DG_RING];
+        if (e->cmd.kind != DG_CMD_AI || (e->cmd.pad & DG_ACT_WATCHDOG)) continue;
+        checked++;
+        int ok = 1;
+        for (int j = 0; j < DG_JOINTS; j++) {
+            int c = e->cmd.pose.joint[j], last = b4->cmd.pose.joint[j];
+            if (!jt_room_ok_kin(&room, last, c) && c != last) ok = 0;
+            if (abs(c) > abs(furthest)) furthest = c;
+        }
+        if (!ok) bad++;
+    }
+    uint64_t clamps = sup_counter(&S->outcome[DG_WHY_STOP_ROOM][DG_DO_CLAMP]) - sr0;
+    int ok = checked >= frames / 2 && bad == 0 && clamps > 0 && abs(furthest) <= 1000 - 10;
+    printf("room %s: %ld AI commands checked, %ld without stopping room, %llu stop-room clamps, furthest command %d\n",
+           ok ? "PASS" : "FAIL", checked, bad, (unsigned long long)clamps, furthest);
     fflush(stdout);
     if (!ok) *all_ok = 0;
 }
@@ -1052,6 +1089,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "latch")) run_latch(trials, &all_ok);
         else if (!strcmp(f, "drive")) run_drive(trials, &all_ok);
         else if (!strcmp(f, "why")) run_why(trials, &all_ok);
+        else if (!strcmp(f, "room")) run_room(trials, &all_ok);
         else if (!strcmp(f, "timing")) run_timing(trials);
         else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
         else if (!strcmp(f, "exam-diag")) run_exam_diag(trials);

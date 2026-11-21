@@ -1,7 +1,7 @@
 /*
  * p3sim: the P3 experiment from qnx-2026/p3/P3-PREREG.md. One joint, two guards, the same proposals.
  *
- *   cc -O2 -Wall -Wextra -Werror -I../src -o p3sim p3sim.c joint.c ../src/dg_core.c ../src/dg_nn.c -lm
+ *   cc -O2 -Wall -Wextra -Werror -I../src -o p3sim p3sim.c ../src/dg_joint.c ../src/dg_core.c ../src/dg_nn.c -lm
  *   ./p3sim [--smoke] [--out DIR]
  */
 #include <math.h>
@@ -12,7 +12,7 @@
 #include <sys/stat.h>
 #include "dg_core.h"
 #include "dg_nn.h"
-#include "joint.h"
+#include "dg_joint.h"
 
 #define LIMIT 1000.0
 #define VMAX 50.0

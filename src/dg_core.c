@@ -127,7 +127,7 @@ dg_verdict dg_classify(int client_ok, uint64_t current_frame, uint64_t action_fr
 }
 
 const char *dg_why_name(dg_why w) {
-    static const char *n[DG_WHY_COUNT] = {"none", "missed", "guard_band", "stale_input", "limits", "speed", "latched", "handoff"};
+    static const char *n[DG_WHY_COUNT] = {"none", "missed", "guard_band", "stale_input", "limits", "speed", "latched", "handoff", "stop_room"};
     return (unsigned)w < DG_WHY_COUNT ? n[w] : "unknown";
 }
 

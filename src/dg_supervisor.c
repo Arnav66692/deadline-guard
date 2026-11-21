@@ -13,6 +13,7 @@
 #include <sys/iomsg.h>
 #include <sys/mman.h>
 #include "dg_os.h"
+#include "dg_joint.h"
 #include "dg_proto.h"
 
 #define DG_PULSE_TICK (_PULSE_CODE_MINAVAIL + 1)
@@ -27,6 +28,10 @@ typedef union {
 static dg_sup_log *g_log;
 static dg_envelope g_env;
 static dg_pose g_last;
+/* Stopping-room check (P3's guard G1, kinematic form), off unless -R 1. The actuator is exactly where it
+   was last commanded, so speed is the difference between commands. Numbers are P3's stated assumptions. */
+static int g_room_on;
+static const jt_room g_room = {.limit = 1000, .margin = 10, .vmax = 50, .up = 6, .brake = 5};
 static dg_pose g_obs; /* the pose both AIs were shown at this frame's tick */
 static uint64_t g_obs_frame; /* the frame at whose tick g_obs was taken */
 static dg_why g_frame_why = DG_WHY_MISSED; /* why this frame would fall back if it ends unserved */
@@ -100,7 +105,20 @@ static int command(uint64_t frame, dg_cmd_kind kind, const dg_pose *pose) {
         atomic_fetch_add(&g_log->write_errors, 1);
         return -1;
     }
+    g_last = *pose;
     return 0;
+}
+
+/* Clamps each joint so the arm can still brake before its end stop. Returns how many changed.
+   The search runs between g_last and req, both inside the envelope, so the result is too. */
+static int apply_room(const dg_pose *req, dg_pose *out) {
+    int changed = 0;
+    for (int j = 0; j < DG_JOINTS; j++) {
+        int c;
+        out->joint[j] = jt_room_clamp_kin(&g_room, g_last.joint[j], req->joint[j], &c);
+        changed += c;
+    }
+    return changed;
 }
 
 static void set_speed(void) {
@@ -280,8 +298,11 @@ static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
         }
         g_drv_req = bounded;
         g_drv_moved = 1;
+        if (g_room_on) {
+            dg_pose sped = out;
+            if (apply_room(&sped, &out) > 0 && why != DG_WHY_LIMITS) why = DG_WHY_STOP_ROOM;
+        }
         if (command(g_frame, DG_CMD_AI, &out) == 0) {
-            g_last = out;
             g_served = 1;
             g_consecutive = 0;
             atomic_fetch_add(&g_log->ai_cmds, 1);
@@ -322,7 +343,7 @@ static int parse_int(const char *s) {
 int main(int argc, char **argv) {
     long period_ms = 33;
     int prio = 100, cpu = 1, opt;
-    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:L:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:L:R:")) != -1) {
         switch (opt) {
         case 'p': period_ms = parse_int(optarg); break;
         case 'P': prio = parse_int(optarg); break;
@@ -331,8 +352,9 @@ int main(int argc, char **argv) {
         case 'g': g_guard_ns = (uint64_t)parse_int(optarg) * 1000000ull; break;
         case 'v': g_speed_on = parse_int(optarg) != 0; break;
         case 'L': g_latch_on = parse_int(optarg) != 0; break;
+        case 'R': g_room_on = parse_int(optarg) != 0; break;
         default:
-            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit] [-L 0|1 latch STOP]\n");
+            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit] [-L 0|1 latch STOP] [-R 0|1 stopping room]\n");
             return 2;
         }
     }

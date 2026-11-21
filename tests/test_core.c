@@ -93,6 +93,7 @@ int main(void) {
     CHECK(dg_do_of_fallback(DG_CMD_STOP) == DG_DO_STOP);
     CHECK(!strcmp(dg_why_name(DG_WHY_STALE_INPUT), "stale_input"));
     CHECK(!strcmp(dg_why_name(DG_WHY_HANDOFF), "handoff"));
+    CHECK(!strcmp(dg_why_name(DG_WHY_STOP_ROOM), "stop_room"));
     CHECK(!strcmp(dg_why_name(DG_WHY_COUNT), "unknown"));
     CHECK(!strcmp(dg_do_name(DG_DO_CLAMP), "clamp"));
     CHECK(!strcmp(dg_do_name(DG_DO_COUNT), "unknown"));

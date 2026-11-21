@@ -1,6 +1,6 @@
 /* One simulated joint with inertia, and the stopping-room check. Plain C, no OS calls. */
-#ifndef JOINT_H
-#define JOINT_H
+#ifndef DG_JOINT_H
+#define DG_JOINT_H
 
 typedef struct {
     double x, v; /* position in joint units, velocity in units per frame */
@@ -29,5 +29,14 @@ int jt_room_ok(const jt_room *g, jt_state s, double pending, double cmd);
 /* cmd if it passes. Otherwise the passing command closest to cmd between brake_cmd and cmd,
    or brake_cmd if nothing passes. Sets *changed when the result differs from cmd. */
 int jt_room_clamp(const jt_room *g, jt_state s, double pending, int brake_cmd, int cmd, int *changed);
+
+/* The same rule for an arm that is exactly where it was last commanded (the QNX actuator).
+   Moving from last to cmd gives speed cmd - last. Passes if cmd and the point where braking from
+   that speed ends are both at least margin before the end stops. */
+int jt_room_ok_kin(const jt_room *g, int last, int cmd);
+
+/* cmd if it passes, otherwise the passing command closest to cmd between last and cmd
+   (last itself when nothing passes). Sets *changed when the result differs from cmd. */
+int jt_room_clamp_kin(const jt_room *g, int last, int cmd, int *changed);
 
 #endif

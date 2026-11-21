@@ -24,6 +24,9 @@ MUTANTS = {
     # A move planned from an old observation goes through. Expect: why stage fails on stale input.
     "no_fresh_check": ("        if (!dg_input_fresh(m->obs_frame, g_frame)) {\n",
                        "        if (0) {\n"),
+    # The stopping-room flag does nothing. Expect: room stage fails with -R 1.
+    "no_stop_room": ("        if (g_room_on) {\n",
+                     "        if (0) {\n"),
     # A late action is forwarded instead of discarded. Expect: late stage fails on duplicate or late.
     "forward_stale": ("    case DG_STALE:\n        atomic_fetch_add(&g_log->stale, 1);\n",
                       "    case DG_STALE:\n        command(m->frame, DG_CMD_AI, &g_last);\n"
