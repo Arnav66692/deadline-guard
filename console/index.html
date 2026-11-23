@@ -58,7 +58,18 @@
   .progress { height: 6px; border-radius: 4px; background: #1a2027; margin-top: 10px; overflow: hidden; }
   .progress div { height: 100%; width: 0; background: #5b8def; }
   .exam .buttons { grid-template-columns: 1fr; margin-top: 0; }
-  @media (max-width: 900px) { main, .exam { grid-template-columns: 1fr; } .grid, .buttons, .card { grid-template-columns: repeat(2, 1fr); } }
+  .why { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .why th, .why td { padding: 6px 8px; border-bottom: 1px solid #161b21; text-align: right; }
+  .why th:first-child, .why td:first-child { text-align: left; }
+  .why th { color: var(--dim); font-weight: 500; font-size: 12px; }
+  .why td { font-family: var(--mono); }
+  .why td:first-child { font-family: var(--sans); }
+  .why tr.zero td { color: #3a4652; }
+  .why tr.fresh td { color: var(--text); background: #18212a; }
+  .present .timing { display: none; }
+  .present-badge { display: none; font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 10px; padding: 2px 8px; }
+  .present .present-badge { display: inline-block; }
+  @media (max-width: 900px) { main, .exam { grid-template-columns: 1fr; } .grid, .buttons, .card { grid-template-columns: repeat(2, 1fr); } .why { font-size: 12px; } .why th, .why td { padding: 6px 3px; } .why td:first-child { width: 55%; } }
 </style>
 </head>
 <body>
@@ -69,6 +80,7 @@
     <div class="pill" id="p-act"><b></b>actuator</div>
     <div class="pill" id="p-ai"><b></b>AI policy</div>
     <div class="pill" id="p-frame">frame</div>
+    <div class="present-badge">presentation mode, timing hidden</div>
   </div>
 </header>
 <main>
@@ -90,7 +102,7 @@
     <div class="speed">
       <div class="row"><span>Speed allowed, from how much time the AI leaves before its deadline</span><b id="speed-v">100%</b></div>
       <div class="bar"><div class="fill" id="speed-fill"></div></div>
-      <div class="row" style="margin-top:4px"><span id="speed-slack">slack</span><span id="speed-cut">0 moves slowed</span></div>
+      <div class="row" style="margin-top:4px"><span id="speed-slack" class="timing">slack</span><span id="speed-cut">0 moves slowed</span></div>
     </div>
     <h2 style="margin-top:18px">Break something</h2>
     <div class="buttons">
@@ -112,7 +124,7 @@
       <div>
         <div class="card">
           <div class="stat"><div class="v" id="e-frames">0</div><div class="k">frames observed</div></div>
-          <div class="stat"><div class="v" id="e-ontime">–</div><div class="k">on time</div></div>
+          <div class="stat timing"><div class="v" id="e-ontime">–</div><div class="k">on time</div></div>
           <div class="stat"><div class="v" id="e-env">0</div><div class="k">outside the envelope</div></div>
           <div class="stat"><div class="v" id="e-div">0</div><div class="k">mean difference from the driver</div></div>
         </div>
@@ -142,6 +154,14 @@
     </div>
   </section>
   <section class="panel full">
+    <h2>Why the guard stepped in, and what it did</h2>
+    <table class="why">
+      <thead><tr><th>Reason</th><th>clamped</th><th>backup drove</th><th>HOLD</th><th>STOP</th></tr></thead>
+      <tbody id="why-body"></tbody>
+    </table>
+    <div class="note">Frames since the guard started. Every frame gets one reason and one response. <span id="why-pass">0</span> AI moves went through untouched. The row that changed last is lit.</div>
+  </section>
+  <section class="panel full">
     <h2>What happened</h2>
     <ul id="log"></ul>
     <div class="note">Running in QEMU. Timing in an emulator is not real-time evidence. The actuator is simulated.</div>
@@ -152,6 +172,37 @@ const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 const COLORS = { AI: css('--ai'), HOLD: css('--hold'), STOP: css('--stop'), WATCHDOG: css('--wd'), TRUSTED: css('--trusted') };
 const frames = new Map();   // frame number -> kind
 let last = null, pose = [0, 0, 0, 0], kind = null, denied = 0, latestFrame = 0, ghost = null, lastVerdict = null;
+
+if (new URLSearchParams(location.search).has('present')) document.body.classList.add('present');
+document.addEventListener('keydown', ev => { if (ev.key === 'p' && !ev.metaKey && !ev.ctrlKey) document.body.classList.toggle('present'); });
+
+/* Reasons in plain words, in the supervisor's order. Response columns: clamp, switch, hold, stop. */
+const WHY = [
+  ['missed', 'no move by the deadline'],
+  ['guard_band', 'move came inside the time reserved for the guard'],
+  ['stale_input', 'move planned from an old view of the arm'],
+  ['limits', 'move outside the motion limits'],
+  ['speed', 'step cut by the speed limit'],
+  ['stop_room', 'no room left to brake before the end stop'],
+  ['latched', 'STOP held until an operator re-arms'],
+  ['handoff', 'write to the motor failed'],
+];
+const RESP = [1, 4, 2, 3]; /* outcome columns: pass 0, clamp 1, hold 2, stop 3, switch 4 */
+let lastOutcome = null, lastChanged = null;
+const rowTotal = (o, key) => RESP.map(i => (o && o[key] && o[key][i]) || 0).reduce((a, b) => a + b, 0);
+function renderWhy(o) {
+  if (!o) return;
+  const body = document.getElementById('why-body');
+  for (const [key] of WHY) if (lastOutcome && rowTotal(o, key) > rowTotal(lastOutcome, key)) lastChanged = key;
+  const rows = WHY.map(([key, words]) => {
+    const cells = RESP.map(i => (o[key] && o[key][i]) || 0);
+    const cls = rowTotal(o, key) === 0 ? 'zero' : key === lastChanged ? 'fresh' : '';
+    return `<tr class="${cls}"><td>${words}</td>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`;
+  });
+  body.innerHTML = rows.join('');
+  document.getElementById('why-pass').textContent = (o.none || [0])[0];
+  lastOutcome = o;
+}
 
 const log = (msg) => {
   const li = document.createElement('li');
@@ -246,6 +297,7 @@ function onStatus(s) {
   document.getElementById('c-stale').textContent = s.stale;
   document.getElementById('c-clamp').textContent = s.clamped;
   document.getElementById('c-wd').textContent = s.watchdog_stops;
+  renderWhy(s.outcome);
 
   const sp = s.speed_permille / 10;
   document.getElementById('speed-v').textContent = `${sp.toFixed(0)}%`;

@@ -100,7 +100,7 @@ def make_handler(hub, acts):
             pass
 
         def do_GET(self):
-            if self.path == "/":
+            if self.path.split("?", 1)[0] == "/":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
