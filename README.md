@@ -80,7 +80,7 @@ python3 nn/check_c.py --run results/nn-run1
 
 ## Operator console
 
-`scripts/demo.sh --secure` boots the enforced image, sets the actuator watchdog to 150 ms for QEMU (see Limits), starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. Buttons kill, freeze, delay, slow down or corrupt the AI, hog both CPUs, try the bypass, kill or restart the supervisor, and run an exam on a good or a bad candidate, with the candidate drawn as a dashed ghost arm.
+`scripts/demo.sh --secure` boots the enforced image, sets the actuator watchdog to 150 ms for QEMU (see Limits), starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. A table shows why the guard stepped in and what it did, frame by frame since start. Open it as `http://127.0.0.1:8765/?present`, or press `p`, for presentation mode, which hides the measured timing numbers for recordings. Buttons kill, freeze, delay, slow down or corrupt the AI, hog both CPUs, try the bypass, kill or restart the supervisor, and run an exam on a good or a bad candidate, with the candidate drawn as a dashed ghost arm.
 
 The console reads `dg_status`, which maps the shared logs read-only and prints one JSON line every 50 ms. The server (`console/server.py`) is Python standard library only.
 
