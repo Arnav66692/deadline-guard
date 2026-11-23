@@ -29,7 +29,7 @@ file "$OUT/dg_supervisor"
 [ "$ARCH" = x86_64 ] || { echo "images and mutants are x86_64 QEMU only"; exit 2; }
 if [ "$what" = mutants ]; then
   for d in $ROOT/build/mutants/*/; do
-    qcc $CFLAGS -Wno-unused -Wno-unused-parameter -Wno-unused-but-set-variable -o "$d/dg_supervisor" "$d/dg_supervisor.c" $ROOT/src/dg_core.c $ROOT/src/dg_joint.c -lm
+    qcc $CFLAGS -Wno-unused -Wno-unused-parameter -Wno-unused-but-set-variable -o "$d/dg_supervisor" "$d/dg_supervisor.c" $ROOT/src/dg_core.c $ROOT/src/dg_joint.c $ROOT/src/dg_nn.c -lm
   done
   ls $ROOT/build/mutants/*/dg_supervisor
   echo "MUTANTS OK"

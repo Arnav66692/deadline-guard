@@ -16,7 +16,8 @@ typedef struct {
     int32_t max_step[DG_JOINTS];
 } dg_envelope;
 
-typedef enum { DG_CMD_AI = 0, DG_CMD_HOLD = 1, DG_CMD_STOP = 2 } dg_cmd_kind;
+/* TRUSTED: the guard's own simple controller drove the frame (Simplex, -F 1). */
+typedef enum { DG_CMD_AI = 0, DG_CMD_HOLD = 1, DG_CMD_STOP = 2, DG_CMD_TRUSTED = 3 } dg_cmd_kind;
 
 typedef enum {
     DG_ACCEPT = 0,
@@ -65,7 +66,7 @@ typedef enum {
     DG_WHY_COUNT
 } dg_why;
 
-typedef enum { DG_DO_PASS = 0, DG_DO_CLAMP, DG_DO_HOLD, DG_DO_STOP, DG_DO_COUNT } dg_do;
+typedef enum { DG_DO_PASS = 0, DG_DO_CLAMP, DG_DO_HOLD, DG_DO_STOP, DG_DO_SWITCH, DG_DO_COUNT } dg_do;
 
 const char *dg_why_name(dg_why w);
 const char *dg_do_name(dg_do d);

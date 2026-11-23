@@ -17,6 +17,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include "dg_joint.h"
+#include "dg_nn.h"
 #include "dg_os.h"
 #include "dg_proto.h"
 
@@ -520,6 +521,53 @@ static void run_room(long frames, int *all_ok) {
            ok ? "PASS" : "FAIL", checked, bad, (unsigned long long)clamps, furthest);
     fflush(stdout);
     if (!ok) *all_ok = 0;
+}
+
+/* Simplex. Run against a supervisor started with -F 1 -G 1. The network drives, then is frozen for 40 frames.
+   While it's frozen every command must come from the trusted controller, with no HOLD or STOP, and must bring
+   each joint closer to the task's goal (recomputed here from the same schedule) or keep it there. Once
+   unfrozen the network must drive again within 10 frames. Coverage checks every frame as usual. */
+static void run_simplex(long trials, int *all_ok) {
+    stage s;
+    marks m;
+    begin(&s, &m, "simplex");
+    for (long i = 0; i < trials; i++) {
+        rearm_if_latched();
+        uint64_t base = sup_counter(&S->ai_cmds);
+        const char *args[] = {"--nn", "1", NULL};
+        pid_t p = spawn_prog("dg_policy", args, g_on_policy);
+        int healthy = wait_ai(base, 10, 5000);
+        uint64_t a0 = atomic_load_explicit(&A->head, memory_order_acquire);
+        kill(p, SIGSTOP);
+        wait_frame(sup_counter(&S->current_frame) + 40, 5000);
+        uint64_t a1 = atomic_load_explicit(&A->head, memory_order_acquire);
+        uint64_t f_cont = sup_counter(&S->current_frame), b2 = sup_counter(&S->ai_cmds);
+        kill(p, SIGCONT);
+        int back = wait_ai(b2, 1, 3000);
+        uint64_t back_frames = sup_counter(&S->current_frame) - f_cont;
+        long trusted = 0, held = 0, away = 0;
+        for (uint64_t k = a0 + 3; k < a1; k++) { /* skip the frames where the freeze lands */
+            const dg_act_entry *e = &A->e[k % DG_RING], *b4 = &A->e[(k - 1) % DG_RING];
+            if (e->cmd.kind == DG_CMD_HOLD || e->cmd.kind == DG_CMD_STOP) held++;
+            if (e->cmd.kind != DG_CMD_TRUSTED) continue;
+            trusted++;
+            int32_t goal[DG_JOINTS];
+            dg_nn_goal(1, e->cmd.frame, goal);
+            for (int j = 0; j < DG_JOINTS; j++)
+                if (abs(goal[j] - e->cmd.pose.joint[j]) > abs(goal[j] - b4->cmd.pose.joint[j])) away++;
+        }
+        reap(p);
+        int ok = healthy && held == 0 && trusted >= 30 && away == 0 && back && back_frames <= 10 &&
+                 sup_counter(&S->stop_latched) == 0;
+        if (ok) s.passed++;
+        else {
+            fprintf(stderr, "simplex trial %ld: healthy %d trusted %ld held %ld away from goal %ld back %d in %llu frames\n", i,
+                    healthy, trusted, held, away, back, (unsigned long long)back_frames);
+        }
+        wait_frame(sup_counter(&S->current_frame) + 3, 2000);
+    }
+    s.trials = trials;
+    finish(&s, &m, trials, all_ok);
 }
 
 static int cmp_i64(const void *a, const void *b) {
@@ -1090,6 +1138,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "drive")) run_drive(trials, &all_ok);
         else if (!strcmp(f, "why")) run_why(trials, &all_ok);
         else if (!strcmp(f, "room")) run_room(trials, &all_ok);
+        else if (!strcmp(f, "simplex")) run_simplex(trials, &all_ok);
         else if (!strcmp(f, "timing")) run_timing(trials);
         else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
         else if (!strcmp(f, "exam-diag")) run_exam_diag(trials);

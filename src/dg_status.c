@@ -29,6 +29,7 @@ static const char *kind_name(const dg_cmd *c) {
     switch (c->kind) {
     case DG_CMD_AI: return "AI";
     case DG_CMD_HOLD: return "HOLD";
+    case DG_CMD_TRUSTED: return "TRUSTED";
     default: return "STOP";
     }
 }

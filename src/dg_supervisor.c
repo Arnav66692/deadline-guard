@@ -14,6 +14,7 @@
 #include <sys/mman.h>
 #include "dg_os.h"
 #include "dg_joint.h"
+#include "dg_nn.h"
 #include "dg_proto.h"
 
 #define DG_PULSE_TICK (_PULSE_CODE_MINAVAIL + 1)
@@ -31,6 +32,11 @@ static dg_pose g_last;
 /* Stopping-room check (P3's guard G1, kinematic form), off unless -R 1. The actuator is exactly where it
    was last commanded, so speed is the difference between commands. Numbers are P3's stated assumptions. */
 static int g_room_on;
+/* Simplex (P5), off unless -F 1. On a frame the AI can't drive, the guard's own trusted controller steps
+   toward the task's goal (the same schedule as dg_policy --goal-seed) through the same checks, and the AI
+   drives again on its next good move. No STOP latch for AI faults in this mode. */
+static int g_simplex_on;
+static uint64_t g_goal_seed = 1;
 static const jt_room g_room = {.limit = 1000, .margin = 10, .vmax = 50, .up = 6, .brake = 5};
 static dg_pose g_obs; /* the pose both AIs were shown at this frame's tick */
 static uint64_t g_obs_frame; /* the frame at whose tick g_obs was taken */
@@ -127,10 +133,37 @@ static void set_speed(void) {
     atomic_store(&g_log->slack_avg_ns, g_slack_avg_ns);
 }
 
+static int apply_room(const dg_pose *req, dg_pose *out);
+
+/* The trusted controller: at most one envelope step toward the goal, then the stopping-room check. */
+static dg_pose trusted_pose(uint64_t frame) {
+    int32_t goal[DG_JOINTS];
+    dg_nn_goal(g_goal_seed, frame, goal);
+    dg_pose want, out;
+    for (int j = 0; j < DG_JOINTS; j++) want.joint[j] = goal[j];
+    dg_envelope_apply(&g_env, &g_last, &want, &out);
+    if (g_room_on) {
+        dg_pose stepped = out;
+        apply_room(&stepped, &out);
+    }
+    return out;
+}
+
 static void issue_fallback(uint64_t frame, dg_why why) {
     /* A missed frame means the AI is in trouble: restart from the slowest speed. */
     g_slack_avg_ns = 0;
     set_speed();
+    if (g_simplex_on) {
+        g_consecutive++;
+        dg_pose p = trusted_pose(frame);
+        command(frame, DG_CMD_TRUSTED, &p);
+        uint64_t done = dg_now_ns();
+        if (done >= dg_fallback_limit_ns(g_log->t0_ns, g_log->period_ns, frame)) atomic_fetch_add(&g_log->late_fallbacks, 1);
+        atomic_fetch_add(&g_log->fallbacks, 1);
+        log_event(DG_EV_FALLBACK, DG_CMD_TRUSTED, why, frame, dg_deadline_ns(g_log->t0_ns, g_log->period_ns, frame), done);
+        count_outcome(why, DG_DO_SWITCH);
+        return;
+    }
     dg_cmd_kind kind = g_latched ? DG_CMD_STOP : dg_fallback_kind(g_consecutive, g_stop_after);
     if (g_latched) why = DG_WHY_LATCHED;
     g_consecutive++;
@@ -343,7 +376,7 @@ static int parse_int(const char *s) {
 int main(int argc, char **argv) {
     long period_ms = 33;
     int prio = 100, cpu = 1, opt;
-    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:L:R:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:L:R:F:G:")) != -1) {
         switch (opt) {
         case 'p': period_ms = parse_int(optarg); break;
         case 'P': prio = parse_int(optarg); break;
@@ -353,8 +386,10 @@ int main(int argc, char **argv) {
         case 'v': g_speed_on = parse_int(optarg) != 0; break;
         case 'L': g_latch_on = parse_int(optarg) != 0; break;
         case 'R': g_room_on = parse_int(optarg) != 0; break;
+        case 'F': g_simplex_on = parse_int(optarg) != 0; break;
+        case 'G': g_goal_seed = (uint64_t)parse_int(optarg); break;
         default:
-            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit] [-L 0|1 latch STOP] [-R 0|1 stopping room]\n");
+            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit] [-L 0|1 latch STOP] [-R 0|1 stopping room] [-F 0|1 trusted controller] [-G goal seed]\n");
             return 2;
         }
     }

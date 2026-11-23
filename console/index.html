@@ -7,7 +7,7 @@
 <style>
   :root {
     --bg: #0a0c0f; --panel: #12161b; --line: #1f262e; --text: #e6edf3; --dim: #7d8a96;
-    --ai: #3ddc97; --hold: #f5b942; --stop: #ff5d5d; --wd: #a78bfa; --none: #2a323b;
+    --ai: #3ddc97; --hold: #f5b942; --stop: #ff5d5d; --wd: #a78bfa; --trusted: #5fb3ff; --none: #2a323b;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
   }
@@ -148,7 +148,7 @@
 </main>
 <script>
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const COLORS = { AI: css('--ai'), HOLD: css('--hold'), STOP: css('--stop'), WATCHDOG: css('--wd') };
+const COLORS = { AI: css('--ai'), HOLD: css('--hold'), STOP: css('--stop'), WATCHDOG: css('--wd'), TRUSTED: css('--trusted') };
 const frames = new Map();   // frame number -> kind
 let last = null, pose = [0, 0, 0, 0], kind = null, denied = 0, latestFrame = 0, ghost = null, lastVerdict = null;
 
@@ -235,7 +235,7 @@ function onStatus(s) {
   }
   last = s;
   const words = { AI: ['AI', 'driving'], HOLD: ['HOLD', 'AI missed its deadline'], STOP: ['STOP', 'AI still silent'],
-                  WATCHDOG: ['STOP', 'actuator stopped on its own'] };
+                  WATCHDOG: ['STOP', 'actuator stopped on its own'], TRUSTED: ['BACKUP', 'trusted controller driving'] };
   const [big, small] = words[kind] || ['…', ''];
   const st = document.getElementById('state');
   st.innerHTML = `${big}<small>${small}</small>`; st.style.color = COLORS[kind] || '';

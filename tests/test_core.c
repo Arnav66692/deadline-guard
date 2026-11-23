@@ -96,6 +96,7 @@ int main(void) {
     CHECK(!strcmp(dg_why_name(DG_WHY_STOP_ROOM), "stop_room"));
     CHECK(!strcmp(dg_why_name(DG_WHY_COUNT), "unknown"));
     CHECK(!strcmp(dg_do_name(DG_DO_CLAMP), "clamp"));
+    CHECK(!strcmp(dg_do_name(DG_DO_SWITCH), "switch"));
     CHECK(!strcmp(dg_do_name(DG_DO_COUNT), "unknown"));
 
     printf(fails ? "core tests FAILED (%d)\n" : "core tests OK\n", fails);

@@ -132,7 +132,7 @@ const char *dg_why_name(dg_why w) {
 }
 
 const char *dg_do_name(dg_do d) {
-    static const char *n[DG_DO_COUNT] = {"pass", "clamp", "hold", "stop"};
+    static const char *n[DG_DO_COUNT] = {"pass", "clamp", "hold", "stop", "switch"};
     return (unsigned)d < DG_DO_COUNT ? n[d] : "unknown";
 }
 
