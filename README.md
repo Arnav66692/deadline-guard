@@ -106,7 +106,7 @@ cc -std=c11 -Isrc tests/test_core.c src/dg_core.c -o /tmp/dg_test_core && /tmp/d
 - The exam compares a candidate's moves to the driver's for the same observation. The second network (`--nn 2`) agrees with the first to within 1 unit, so in practice the exam can't tell them apart.
 - If the actuator process itself dies, nothing here stops the motors. Real hardware needs its own fail-safe for that.
 - In QEMU the emulated CPU sometimes stalls for longer than the 70 ms watchdog when the host is busy, and the actuator then stops on its own even though the supervisor is fine. That errs toward stopping. So the QEMU demo (`scripts/demo.sh`) runs the watchdog at 150 ms, while the tests keep 70 ms. Override with `DG_WD_MS`. On hardware the watchdog should be set from the supervisor's measured worst case.
-- The same stalls can make a healthy AI miss 3 frames in a row. With STOP latched, the arm would then stay stopped until someone presses re-arm. So `scripts/demo.sh` starts the supervisor with `-L 0`, which turns latching off: STOP still happens after 3 misses, but the AI's next on-time move clears it. Every test and the P2 run keep latching on. Override with `DG_SUP_ARGS`.
+- The same stalls can make a healthy AI miss 3 frames in a row. With STOP latched, the arm would then stay stopped until someone presses re-arm. So `scripts/demo.sh` starts the supervisor with `-L 0 -R 1 -F 1`: latching off, stopping room on, and the trusted controller driving any frame the AI misses, so a frozen AI shows the arm carrying on under BACKUP. Every test and the P2 run keep latching on. Override with `DG_SUP_ARGS`.
 
 ## License
 

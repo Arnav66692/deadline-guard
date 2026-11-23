@@ -81,7 +81,7 @@
     <h2>Counters</h2>
     <div class="grid">
       <div class="stat"><div class="v" id="c-ai">0</div><div class="k">AI moves forwarded</div></div>
-      <div class="stat"><div class="v" id="c-fb">0</div><div class="k">fallbacks (HOLD or STOP)</div></div>
+      <div class="stat"><div class="v" id="c-fb">0</div><div class="k">fallbacks (backup, HOLD or STOP)</div></div>
       <div class="stat"><div class="v" id="c-stale">0</div><div class="k">late answers dropped</div></div>
       <div class="stat"><div class="v" id="c-clamp">0</div><div class="k">wild moves clamped</div></div>
       <div class="stat"><div class="v" id="c-wd">0</div><div class="k">actuator stopped alone</div></div>
@@ -134,6 +134,7 @@
     <canvas id="strip"></canvas>
     <div class="legend">
       <span><i style="background:var(--ai)"></i>AI move</span>
+      <span><i style="background:var(--trusted)"></i>BACKUP</span>
       <span><i style="background:var(--hold)"></i>HOLD</span>
       <span><i style="background:var(--stop)"></i>STOP</span>
       <span><i style="background:var(--wd)"></i>actuator stopped alone</span>
@@ -217,6 +218,7 @@ function onStatus(s) {
     if (c.k === 'WATCHDOG') frames.set(c.f + 1, c.k); else frames.set(c.f, c.k);
     if (c.k !== kind) {
       if (c.k === 'HOLD') log(`frame ${c.f}: no valid AI move by the deadline, <b>HOLD</b>`);
+      if (c.k === 'TRUSTED') log(`frame ${c.f}: no valid AI move by the deadline, <b>trusted controller</b> takes over`);
       if (c.k === 'STOP') log(`frame ${c.f}: still nothing, <b>STOP</b>`);
       if (c.k === 'WATCHDOG') log(`supervisor silent for ${s.watchdog_us / 1000} ms, actuator <b>stopped on its own</b>`);
       if (c.k === 'AI' && kind) log(`frame ${c.f}: AI moves accepted again`);

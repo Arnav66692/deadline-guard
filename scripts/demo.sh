@@ -11,7 +11,9 @@ SECURE=${1:-}
 export DG_WD_MS=${DG_WD_MS:-150}
 # The same stalls can miss 3 frames in a row with a healthy AI. A latched STOP would then park the
 # arm until someone re-arms it, so the QEMU demo turns latching off. Tests keep it on. See README.
-export DG_SUP_ARGS=${DG_SUP_ARGS:--L 0}
+# -R 1 checks stopping room and -F 1 hands missed frames to the trusted controller, so a frozen AI
+# shows the arm carrying on under BACKUP instead of stopping.
+export DG_SUP_ARGS=${DG_SUP_ARGS:--L 0 -R 1 -F 1}
 
 if [ "$SECURE" = --secure ]; then
   export IMG=vm-sec
