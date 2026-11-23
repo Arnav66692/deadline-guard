@@ -86,6 +86,19 @@ int main(void) {
     st = (dg_exam_stats){300, 0, 0, 200 * 5, 200};
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_PASS);
 
+    CHECK(dg_input_fresh(7, 7));
+    CHECK(!dg_input_fresh(6, 7));
+    CHECK(!dg_input_fresh(8, 7));
+    CHECK(dg_do_of_fallback(DG_CMD_HOLD) == DG_DO_HOLD);
+    CHECK(dg_do_of_fallback(DG_CMD_STOP) == DG_DO_STOP);
+    CHECK(!strcmp(dg_why_name(DG_WHY_STALE_INPUT), "stale_input"));
+    CHECK(!strcmp(dg_why_name(DG_WHY_HANDOFF), "handoff"));
+    CHECK(!strcmp(dg_why_name(DG_WHY_STOP_ROOM), "stop_room"));
+    CHECK(!strcmp(dg_why_name(DG_WHY_COUNT), "unknown"));
+    CHECK(!strcmp(dg_do_name(DG_DO_CLAMP), "clamp"));
+    CHECK(!strcmp(dg_do_name(DG_DO_SWITCH), "switch"));
+    CHECK(!strcmp(dg_do_name(DG_DO_COUNT), "unknown"));
+
     printf(fails ? "core tests FAILED (%d)\n" : "core tests OK\n", fails);
     return fails != 0;
 }

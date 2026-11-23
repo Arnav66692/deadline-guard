@@ -125,3 +125,21 @@ dg_verdict dg_classify(int client_ok, uint64_t current_frame, uint64_t action_fr
     if (action_frame > current_frame) return DG_FUTURE;
     return served ? DG_DUPLICATE : DG_ACCEPT;
 }
+
+const char *dg_why_name(dg_why w) {
+    static const char *n[DG_WHY_COUNT] = {"none", "missed", "guard_band", "stale_input", "limits", "speed", "latched", "handoff", "stop_room"};
+    return (unsigned)w < DG_WHY_COUNT ? n[w] : "unknown";
+}
+
+const char *dg_do_name(dg_do d) {
+    static const char *n[DG_DO_COUNT] = {"pass", "clamp", "hold", "stop", "switch"};
+    return (unsigned)d < DG_DO_COUNT ? n[d] : "unknown";
+}
+
+dg_do dg_do_of_fallback(dg_cmd_kind kind) {
+    return kind == DG_CMD_STOP ? DG_DO_STOP : DG_DO_HOLD;
+}
+
+int dg_input_fresh(uint64_t obs_frame, uint64_t frame) {
+    return obs_frame == frame;
+}

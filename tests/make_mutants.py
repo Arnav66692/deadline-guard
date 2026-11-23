@@ -13,7 +13,7 @@ MUTANTS = {
     "no_fallback": ("    dg_cmd_kind kind = g_latched ? DG_CMD_STOP : dg_fallback_kind(g_consecutive, g_stop_after);\n",
                     "    return;\n    dg_cmd_kind kind = g_latched ? DG_CMD_STOP : dg_fallback_kind(g_consecutive, g_stop_after);\n"),
     # STOP never latches, so a frozen AI that wakes up just keeps driving. Expect: latch stage fails.
-    "no_latch": ("    if (kind == DG_CMD_STOP && !g_latched) {\n",
+    "no_latch": ("    if (kind == DG_CMD_STOP && !g_latched && g_latch_on) {\n",
                  "    if (0) {\n"),
     # Any new connection can take over the driver seat. Expect: latch stage fails on the takeover check.
     "takeover": ("            if (g_client_scoid != -1 && info.scoid != g_client_scoid && g_consecutive == 0) {\n",
@@ -21,6 +21,15 @@ MUTANTS = {
     # A restarted supervisor forgets where the arm is. Expect: supervisor stage fails on a restart jump.
     "no_restore": ("        if (h) g_last = act->e[(h - 1) % DG_RING].cmd.pose;\n",
                    "        (void)h;\n"),
+    # A move planned from an old observation goes through. Expect: why stage fails on stale input.
+    "no_fresh_check": ("        if (!dg_input_fresh(m->obs_frame, g_frame)) {\n",
+                       "        if (0) {\n"),
+    # The stopping-room flag does nothing. Expect: room stage fails with -R 1.
+    "no_stop_room": ("        if (g_room_on) {\n",
+                     "        if (0) {\n"),
+    # The trusted-controller flag does nothing, so AI faults fall back to HOLD. Expect: simplex stage fails.
+    "no_simplex": ("    if (g_simplex_on) {\n",
+                   "    if (0) {\n"),
     # A late action is forwarded instead of discarded. Expect: late stage fails on duplicate or late.
     "forward_stale": ("    case DG_STALE:\n        atomic_fetch_add(&g_log->stale, 1);\n",
                       "    case DG_STALE:\n        command(m->frame, DG_CMD_AI, &g_last);\n"
