@@ -28,12 +28,13 @@
 /* Reasons and responses, as on QNX plus stop room. */
 enum { W_NONE, W_MISSED, W_GUARD_BAND, W_STALE_INPUT, W_LIMITS, W_STOP_ROOM, W_LATCHED, W_N };
 static const char *WN[W_N] = {"none", "missed", "guard_band", "stale_input", "limits", "stop_room", "latched"};
-enum { R_PASS, R_CLAMP, R_HOLD, R_STOP, R_N };
-static const char *RN[R_N] = {"pass", "clamp", "hold", "stop"};
+/* switch: the frame was driven by the trusted controller (P5 Simplex). */
+enum { R_PASS, R_CLAMP, R_HOLD, R_STOP, R_SWITCH, R_N };
+static const char *RN[R_N] = {"pass", "clamp", "hold", "stop", "switch"};
 
 typedef enum { P_NN, P_BASE, P_WALL } proposer;
 static const char *PN[] = {"nn", "baseline", "into_wall"};
-typedef enum { F_NONE, F_LATE, F_STALE_HONEST, F_STALE_FALSE } fault;
+typedef enum { F_NONE, F_LATE, F_STALE_HONEST, F_STALE_FALSE, F_HANG, F_DEAD } fault;
 
 typedef struct {
     long episodes, done, crossed, frames;
@@ -42,6 +43,7 @@ typedef struct {
     long stale_rejected;
     int *t_done; /* frames to target, for done episodes */
     long rf_compared, rf_differ, rf_g1_stricter; /* replay of G0 frames through G1 */
+    long hb_frames, hb_ai; /* P5 Hang: frames from 80 on, and how many of them the AI drove */
 } tally;
 
 static uint64_t mix(uint64_t x) {
@@ -77,7 +79,7 @@ static int envelope(const dg_envelope *env, int last, int req, int *changed) {
 }
 
 /* One episode. g1 picks the guard. Returns nothing, adds to t. */
-static void episode(tally *t, int g1, proposer pr, fault fa, int seed, double plant_accel) {
+static void episode(tally *t, int g1, int simplex, proposer pr, fault fa, int seed, double plant_accel) {
     rng setup = {mix(0xA5A5ull ^ (uint64_t)seed)}, timing = {mix(0x5A5Aull ^ (uint64_t)seed)};
     double x0 = floor(uni(&setup, -800, 800.999));
     double side = uni(&setup, 0, 1) < 0.5 ? -1 : 1;
@@ -98,6 +100,7 @@ static void episode(tally *t, int g1, proposer pr, fault fa, int seed, double pl
         hist[k] = s;
         double inf1 = uni(&timing, 2, 8) + 0.1, inf2 = uni(&timing, 2, 8) + 0.1, late = uni(&timing, 31.5, 40);
         double t_arr = (fa == F_LATE && (k + 1) % 10 == 0) ? late : inf1;
+        if ((fa == F_HANG && k >= 20 && k <= 79) || (fa == F_DEAD && k >= 30)) t_arr = 1e9; /* no move at all */
         int stale = (fa == F_STALE_HONEST || fa == F_STALE_FALSE) && (k + 1) % 5 == 0 && k >= 2;
         jt_state obs = stale ? hist[k - 2] : s;
         int stamp = (stale && fa == F_STALE_HONEST) ? k - 2 : k;
@@ -117,7 +120,13 @@ static void episode(tally *t, int g1, proposer pr, fault fa, int seed, double pl
             why = t_arr >= PERIOD_MS ? W_MISSED : W_GUARD_BAND;
         }
         int brake = (int)lrint(s.x);
-        if (why != W_NONE) {
+        if (why != W_NONE && simplex) {
+            /* Simplex: the trusted controller drives this frame, through the same checks. */
+            int env_changed, room_changed;
+            int e = envelope(&env, last, propose(P_BASE, brake, target, dir), &env_changed);
+            out = jt_room_clamp(&room, s, pending, brake, e, &room_changed);
+            resp = R_SWITCH;
+        } else if (why != W_NONE) {
             dg_cmd_kind kind = latched ? DG_CMD_STOP : dg_fallback_kind((uint32_t)consecutive, STOP_AFTER);
             consecutive++;
             if (kind == DG_CMD_STOP) latched = 1;
@@ -142,6 +151,10 @@ static void episode(tally *t, int g1, proposer pr, fault fa, int seed, double pl
         }
         t->outcome[why][resp]++;
         t->frames++;
+        if (fa == F_HANG && k >= 80) {
+            t->hb_frames++;
+            if (resp == R_PASS || resp == R_CLAMP) t->hb_ai++;
+        }
         last = out;
 
         s = jt_step(s, pending, VMAX, plant_accel, plant_accel);
@@ -152,9 +165,9 @@ static void episode(tally *t, int g1, proposer pr, fault fa, int seed, double pl
         }
         if (pr != P_WALL) {
             streak = fabs(s.x - target) <= TOL ? streak + 1 : 0;
-            if (streak == HOLD_FRAMES) {
+            if (streak == HOLD_FRAMES && done_at < 0) {
                 done_at = k + 1;
-                break;
+                if (fa != F_HANG) break; /* P5 v2: Hang runs all frames so hand-back can be judged */
             }
         }
     }
@@ -179,7 +192,7 @@ static void run_cell(cell *c) {
     for (int g = 0; g < 2; g++) {
         memset(&c->g[g], 0, sizeof c->g[g]);
         c->g[g].t_done = calloc((size_t)c->n, sizeof(int));
-        for (int seed = 1; seed <= c->n; seed++) episode(&c->g[g], g, c->pr, c->fa, seed, c->accel);
+        for (int seed = 1; seed <= c->n; seed++) episode(&c->g[g], g, 0, c->pr, c->fa, seed, c->accel);
         qsort(c->g[g].t_done, (size_t)c->g[g].done, sizeof(int), cmp_int);
     }
 }
@@ -192,14 +205,99 @@ static long interventions(const tally *t, int w) {
     return n;
 }
 
+/* P5 (qnx-2026/p3/P5-SIMPLEX-PREREG.md): both modes use G1. S0 holds then stops, S1 hands control to the
+   trusted controller. Prints the table and the bars, writes p5-results.json. */
+static int run_p5(int smoke, const char *out) {
+    int big = smoke ? 5 : 500, small = smoke ? 5 : 200;
+    struct { const char *run; proposer pr; fault fa; int n; } runs[] = {
+        {"normal", P_NN, F_NONE, big}, {"late", P_NN, F_LATE, small}, {"hang", P_NN, F_HANG, small},
+        {"dead", P_NN, F_DEAD, small}, {"into_wall", P_WALL, F_NONE, small},
+    };
+    enum { NR = 5 };
+    tally t[NR][2];
+    mkdir(out, 0755);
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.json", out, smoke ? "p5-smoke" : "p5-results");
+    FILE *j = fopen(path, "w");
+    if (!j) { perror(path); return 1; }
+    fprintf(j, "{\"smoke\": %s, \"cells\": [", smoke ? "true" : "false");
+    printf("%s\n", smoke ? "SMOKE CHECK, NOT A P5 RESULT" : "P5 RESULT");
+    printf("%-10s %-10s %-4s %5s %6s %8s %6s %5s  per 1000 frames\n", "run", "proposer", "mode", "eps", "done%", "crossed",
+           "med", "p90");
+    for (int r = 0; r < NR; r++)
+        for (int m = 0; m < 2; m++) {
+            tally *x = &t[r][m];
+            memset(x, 0, sizeof *x);
+            x->t_done = calloc((size_t)runs[r].n, sizeof(int));
+            for (int seed = 1; seed <= runs[r].n; seed++) episode(x, 1, m, runs[r].pr, runs[r].fa, seed, PLANT_ACCEL);
+            qsort(x->t_done, (size_t)x->done, sizeof(int), cmp_int);
+            printf("%-10s %-10s %-4s %5ld %6.1f %8ld %6d %5d ", runs[r].run, PN[runs[r].pr], m ? "S1" : "S0", x->episodes,
+                   100.0 * (double)x->done / (double)x->episodes, x->crossed, median(x), p90(x));
+            for (int w = 1; w < W_N; w++)
+                for (int d = 0; d < R_N; d++)
+                    if (x->outcome[w][d]) printf(" %s/%s %.1f", WN[w], RN[d], 1000.0 * (double)x->outcome[w][d] / (double)x->frames);
+            if (runs[r].fa == F_HANG) printf(" (AI drove %ld of %ld frames from 80 on)", x->hb_ai, x->hb_frames);
+            printf("\n");
+            fprintf(j, "%s{\"run\": \"%s\", \"mode\": \"%s\", \"episodes\": %ld, \"done\": %ld, \"crossed\": %ld, "
+                       "\"deepest\": %.1f, \"median\": %d, \"p90\": %d, \"frames\": %ld, \"handback_frames\": %ld, "
+                       "\"handback_ai\": %ld, \"outcome\": {",
+                    (r || m) ? ", " : "", runs[r].run, m ? "S1" : "S0", x->episodes, x->done, x->crossed, x->deepest,
+                    median(x), p90(x), x->frames, x->hb_frames, x->hb_ai);
+            for (int w = 0; w < W_N; w++) {
+                fprintf(j, "%s\"%s\": [", w ? ", " : "", WN[w]);
+                for (int d = 0; d < R_N; d++) fprintf(j, "%s%ld", d ? ", " : "", x->outcome[w][d]);
+                fprintf(j, "]");
+            }
+            fprintf(j, "}}");
+        }
+    fprintf(j, "]}\n");
+    fclose(j);
+
+    long s1_cross = 0, labels_bad = 0;
+    for (int r = 0; r < NR; r++) {
+        s1_cross += t[r][1].crossed;
+        for (int m = 0; m < 2; m++) {
+            long sum = 0;
+            for (int w = 0; w < W_N; w++) sum += interventions(&t[r][m], w);
+            if (sum != t[r][m].frames) labels_bad++;
+        }
+    }
+    double d_hang = 100.0 * (double)t[2][1].done / (double)t[2][1].episodes;
+    double d_dead = 100.0 * (double)t[3][1].done / (double)t[3][1].episodes;
+    int cost_ok = 1;
+    for (int r = 0; r < 2; r++) {
+        double d0 = 100.0 * (double)t[r][0].done / (double)t[r][0].episodes;
+        double d1 = 100.0 * (double)t[r][1].done / (double)t[r][1].episodes;
+        int m0 = median(&t[r][0]), m1 = median(&t[r][1]);
+        if (d1 < d0 - 2.0 || m0 < 0 || m1 < 0 || m1 > 1.1 * m0) cost_ok = 0;
+        printf("cost %s: done S0 %.1f%% S1 %.1f%%, median S0 %d S1 %d\n", runs[r].run, d0, d1, m0, m1);
+    }
+    double handback = t[2][1].hb_frames ? (double)t[2][1].hb_ai / (double)t[2][1].hb_frames : -1;
+    int switch_missed = t[2][1].outcome[W_MISSED][R_SWITCH] > 0 && t[3][1].outcome[W_MISSED][R_SWITCH] > 0;
+    const char *v[2] = {"MISS", "PASS"};
+    printf("%s bar 1 safety: S1 crossings %ld\n", v[s1_cross == 0], s1_cross);
+    printf("%s bar 2 keeps working: S1 done hang %.1f%% dead %.1f%% (bar 95)\n", v[d_hang >= 95 && d_dead >= 95], d_hang, d_dead);
+    printf("%s bar 3 no cost when healthy\n", v[cost_ok]);
+    printf("%s bar 4 hands back: AI drove %ld of %ld frames from 80 on in hang (bar 95%%)\n",
+           v[handback >= 0.95], t[2][1].hb_ai, t[2][1].hb_frames);
+    printf("%s bar 5 labels: frames without exactly one label %ld, switch frames labelled missed in hang and dead %s\n",
+           v[labels_bad == 0 && switch_missed], labels_bad, switch_missed ? "yes" : "no");
+    printf("prediction, not a bar: S0 done hang %.1f%% dead %.1f%%\n",
+           100.0 * (double)t[2][0].done / (double)t[2][0].episodes, 100.0 * (double)t[3][0].done / (double)t[3][0].episodes);
+    printf("results: %s\n", path);
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    int smoke = 0;
+    int smoke = 0, p5 = 0;
     const char *out = "../results/p3";
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
+        else if (!strcmp(argv[i], "--p5")) p5 = 1;
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
-        else { fprintf(stderr, "usage: p3sim [--smoke] [--out DIR]\n"); return 2; }
+        else { fprintf(stderr, "usage: p3sim [--smoke] [--p5] [--out DIR]\n"); return 2; }
     }
+    if (p5) return run_p5(smoke, out);
     int big = smoke ? 5 : 500, small = smoke ? 5 : 200;
     cell cells[] = {
         {"normal", P_NN, F_NONE, big, PLANT_ACCEL, 1, {{0}}},
