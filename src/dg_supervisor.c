@@ -50,7 +50,6 @@ static int g_pending_scoid = -1;
 static uint32_t g_consecutive, g_stop_after = 3;
 static uint64_t g_guard_ns = 2000000; /* Two clock ticks. */
 static timer_t g_timer;
-static int g_prio;
 static uint32_t g_pending_status = DG_ST_OK;
 
 /* STOP latch. A STOP holds until a different AI connection says hello or the operator re-arms. */
@@ -273,9 +272,6 @@ static void on_candidate(rcvid_t rcvid, const dg_msg *m) {
 }
 
 static void on_action(rcvid_t rcvid, int scoid, const dg_msg *m) {
-    /* QNX message passing makes a server inherit its client's priority. Without this the
-       supervisor would judge and forward the action at the AI's own low priority. */
-    pthread_setschedprio(pthread_self(), g_prio);
     uint64_t t_recv = dg_now_ns();
     /* The timer pulse lands up to one clock tick after the boundary. An action arriving
        in that gap is already past its deadline, so close the frame before judging it. */
@@ -400,12 +396,17 @@ int main(int argc, char **argv) {
     memset(g_log, 0, sizeof *g_log);
     dg_envelope_default(&g_env);
 
-    g_prio = prio;
     dg_pin_cpu(cpu);
     dg_set_rt(SCHED_FIFO, prio);
     if (mlockall(MCL_CURRENT | MCL_FUTURE) == -1) perror("mlockall (continuing)");
 
-    name_attach_t *att = name_attach(NULL, DG_NAME, 0);
+    /* QNX message passing normally lends a server its client's priority. A fixed-priority channel
+       stops that, so the supervisor judges every move at its own priority, never the AI's. */
+    int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT);
+    if (chid == -1) { perror("ChannelCreate"); return 1; }
+    dispatch_t *dpp = dispatch_create_channel(chid, 0);
+    if (!dpp) { perror("dispatch_create_channel"); return 1; }
+    name_attach_t *att = name_attach(dpp, DG_NAME, 0);
     if (!att) { perror("name_attach"); return 1; }
 
     for (int i = 0; i < 500 && g_act_fd == -1; i++) {
@@ -441,6 +442,8 @@ int main(int argc, char **argv) {
     g_log->period_ns = period_ns;
     g_log->t0_ns = t0;
     g_log->pid = (uint64_t)getpid();
+    g_log->prio = (uint64_t)prio;
+    atomic_store(&g_log->handler_prio_min, UINT64_MAX);
     set_speed();
     struct itimerspec its = {.it_value = {(time_t)(t0 / 1000000000ull), (long)(t0 % 1000000000ull)}};
     if (timer_settime(g_timer, TIMER_ABSTIME, &its, NULL) == -1) { perror("timer_settime"); return 1; }
@@ -489,6 +492,11 @@ int main(int argc, char **argv) {
             }
             continue;
         }
+        struct sched_param now;
+        int policy;
+        if (pthread_getschedparam(pthread_self(), &policy, &now) == 0 &&
+            (uint64_t)now.sched_curpriority < atomic_load(&g_log->handler_prio_min))
+            atomic_store(&g_log->handler_prio_min, (uint64_t)now.sched_curpriority);
         if (info.srcmsglen < (long)sizeof rx.type) {
             MsgError(rcvid, EBADMSG);
             continue;

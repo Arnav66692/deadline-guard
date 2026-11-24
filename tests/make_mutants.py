@@ -30,6 +30,9 @@ MUTANTS = {
     # The trusted-controller flag does nothing, so AI faults fall back to HOLD. Expect: simplex stage fails.
     "no_simplex": ("    if (g_simplex_on) {\n",
                    "    if (0) {\n"),
+    # An ordinary channel, so the supervisor inherits the AI's low priority. Expect: prio stage fails.
+    "no_fixed_priority": ("    int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT);\n",
+                          "    int chid = ChannelCreate(_NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT);\n"),
     # A late action is forwarded instead of discarded. Expect: late stage fails on duplicate or late.
     "forward_stale": ("    case DG_STALE:\n        atomic_fetch_add(&g_log->stale, 1);\n",
                       "    case DG_STALE:\n        command(m->frame, DG_CMD_AI, &g_last);\n"

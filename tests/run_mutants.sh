@@ -11,7 +11,7 @@ ONLY=${ONLY:-}  # set to one case name to run just that one, for testing this sc
 
 "$Q" start && "$Q" push
 "$Q" ssh 'mkdir -p /tmp/dg/mut'
-for m in no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex; do
+for m in no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex no_fixed_priority; do
   "${SCP[@]}" "$ROOT/build/mutants/$m/dg_supervisor" "root@127.0.0.1:/tmp/dg/mut/$m"
 done
 
@@ -20,7 +20,7 @@ run_case() { # name supervisor_cmd actuator_args fault
   local name=$1 sup=$2 act=$3 fault=$4
   total=$((total + 1))
   if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then echo "  SKIPPED: $name"; return; fi
-  "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex 2>/dev/null; sleep 1; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator $act >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup $sup >supervisor.log 2>&1 </dev/null & sleep 1"
+  "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex no_fixed_priority 2>/dev/null; sleep 1; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator $act >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup $sup >supervisor.log 2>&1 </dev/null & sleep 1"
   local out rc
   out=$("$Q" ssh "cd /tmp/dg; ./dg_torture $TORTURE_EXTRA --trials $TRIALS --fault $fault </dev/null 2>/dev/null; echo rc=\$?")
   rc=$(echo "$out" | sed -n 's/^rc=//p')
@@ -37,6 +37,7 @@ TORTURE_EXTRA="--policy-nn 1" run_case takeover "./mut/takeover" "" latch
 run_case no_fresh_check "./mut/no_fresh_check" "" why
 run_case no_stop_room "./mut/no_stop_room -R 1" "" room
 run_case no_simplex "./mut/no_simplex -R 1 -F 1" "" simplex
+run_case no_fixed_priority "./mut/no_fixed_priority" "" prio
 # The supervisor stage starts its replacement from --bin, so that folder must hold the broken one.
 "$Q" ssh 'rm -rf /tmp/dg/mb; mkdir -p /tmp/dg/mb; cp /tmp/dg/dg_actuator /tmp/dg/dg_policy /tmp/dg/dg_status /tmp/dg/mb/; cp /tmp/dg/mut/no_restore /tmp/dg/mb/dg_supervisor'
 TORTURE_EXTRA="--policy-nn 1 --bin /tmp/dg/mb" run_case no_restore "./mb/dg_supervisor" "" supervisor
@@ -45,7 +46,7 @@ run_case low_priority "./dg_supervisor -P 5 -c -1" "-P 5 -c -1" hog
 # The real guard, same stages, as the control. Must pass.
 "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale 2>/dev/null; sleep 1; true"
 DG_SUP_ARGS="-R 1" "$Q" guard
-ctrl=$("$Q" ssh "cd /tmp/dg; ./dg_torture --trials $TRIALS --fault bad,kill,late,hog,why,room </dev/null 2>/dev/null; echo rc=\$?")
+ctrl=$("$Q" ssh "cd /tmp/dg; ./dg_torture --trials $TRIALS --fault bad,kill,late,hog,why,room,prio </dev/null 2>/dev/null; echo rc=\$?")
 echo "$ctrl" | grep -vE '^late:' | cut -c1-120
 # The trusted controller changes how AI faults are handled, so it gets its own control guard.
 "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator 2>/dev/null; sleep 1; true"
