@@ -570,6 +570,23 @@ static void run_simplex(long trials, int *all_ok) {
     finish(&s, &m, trials, all_ok);
 }
 
+/* Priority. The network drives at its own low priority for 100 moves. The lowest priority the supervisor
+   ever handled a message at must still be its own: the kernel must never lend it the AI's priority. */
+static void run_prio(int *all_ok) {
+    rearm_if_latched();
+    uint64_t base = sup_counter(&S->ai_cmds);
+    const char *args[] = {"--nn", "1", NULL};
+    pid_t p = spawn_prog("dg_policy", args, g_on_policy);
+    int drove = wait_ai(base, 100, 15000);
+    reap(p);
+    uint64_t low = sup_counter(&S->handler_prio_min);
+    int ok = drove && low == S->prio;
+    printf("prio %s: supervisor priority %llu, lowest priority it handled a message at %llu, AI drove %s\n",
+           ok ? "PASS" : "FAIL", (unsigned long long)S->prio, (unsigned long long)low, drove ? "100 moves" : "too few moves");
+    fflush(stdout);
+    if (!ok) *all_ok = 0;
+}
+
 static int cmp_i64(const void *a, const void *b) {
     int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
     return x < y ? -1 : x > y;
@@ -1139,6 +1156,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "why")) run_why(trials, &all_ok);
         else if (!strcmp(f, "room")) run_room(trials, &all_ok);
         else if (!strcmp(f, "simplex")) run_simplex(trials, &all_ok);
+        else if (!strcmp(f, "prio")) run_prio(&all_ok);
         else if (!strcmp(f, "timing")) run_timing(trials);
         else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
         else if (!strcmp(f, "exam-diag")) run_exam_diag(trials);

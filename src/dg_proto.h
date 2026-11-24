@@ -78,6 +78,7 @@ typedef struct {
     atomic_uint_fast64_t clamped;
     atomic_uint_fast64_t late_fallbacks; /* fallback finished after its limit */
     atomic_uint_fast64_t write_errors;
+    atomic_uint_fast64_t handler_prio_min; /* lowest priority the supervisor ever handled a message at */
     atomic_uint_fast64_t hellos;
     atomic_uint_fast64_t rejected_no_hello;
     atomic_uint_fast64_t rejected_other;
@@ -114,6 +115,7 @@ typedef struct {
     uint64_t t0_ns;
     uint64_t period_ns;
     uint64_t pid;
+    uint64_t prio; /* the supervisor's own priority */
     dg_event ev[DG_RING];
 } dg_sup_log;
 
