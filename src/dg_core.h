@@ -5,6 +5,9 @@
 #include <stdint.h>
 
 #define DG_JOINTS 4
+/* One joint unit is 0.1 degree. The default envelope is +-100 degrees and 5 degrees per 33 ms frame
+   (about 150 degrees per second), inside a UR5e cobot's own +-360 degrees and 180 degrees per second. */
+#define DG_UNITS_PER_DEGREE 10
 
 typedef struct {
     int32_t joint[DG_JOINTS];
