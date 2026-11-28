@@ -16,8 +16,15 @@ int dg_envelope_apply(const dg_envelope *env, const dg_pose *last, const dg_pose
         int64_t hi = (int64_t)last->joint[i] + env->max_step[i];
         if (lo < env->min[i]) lo = env->min[i];
         if (hi > env->max[i]) hi = env->max[i];
-        if (v < lo) v = lo;
-        if (v > hi) v = hi;
+        if (lo > hi) {
+            /* The arm is already further than one step outside the envelope (only possible after a
+               restart from a bad log). The only allowed move is one step back toward it. */
+            v = last->joint[i] < env->min[i] ? (int64_t)last->joint[i] + env->max_step[i]
+                                             : (int64_t)last->joint[i] - env->max_step[i];
+        } else {
+            if (v < lo) v = lo;
+            if (v > hi) v = hi;
+        }
         if (v != req->joint[i]) changed++;
         out->joint[i] = (int32_t)v;
     }
@@ -35,7 +42,7 @@ int dg_envelope_ok(const dg_envelope *env, const dg_pose *last, const dg_pose *p
 }
 
 uint64_t dg_period_index(uint64_t t0_ns, uint64_t period_ns, uint64_t now_ns) {
-    if (now_ns <= t0_ns) return 0;
+    if (now_ns <= t0_ns || period_ns == 0) return 0;
     return (now_ns - t0_ns) / period_ns;
 }
 
@@ -105,7 +112,7 @@ dg_exam_result dg_exam_verdict(const dg_exam_stats *s, const dg_exam_rules *r, c
         add_reason(why, why_len, "moves outside the safety envelope");
         fail = 1;
     }
-    if (s->scored < r->min_scored) {
+    if (s->scored < r->min_scored || s->scored == 0) {
         add_reason(why, why_len, "too few frames to compare with the trusted AI");
         fail = 1;
     } else if (s->div_sum / s->scored > r->max_mean_div) {

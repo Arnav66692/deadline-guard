@@ -30,7 +30,9 @@ typedef enum {
 /* The envelope every command must stay inside. */
 void dg_envelope_default(dg_envelope *env);
 
-/* Clamps req to the envelope and to max_step from last. Returns how many joints changed. */
+/* Clamps req to the envelope and to max_step from last. Returns how many joints changed.
+   If last is inside the envelope, the result is too. If last is more than one step outside,
+   the result is one step from last toward the envelope, never further out. */
 int dg_envelope_apply(const dg_envelope *env, const dg_pose *last, const dg_pose *req, dg_pose *out);
 
 /* True if pose is inside the limits and within max_step of last. */

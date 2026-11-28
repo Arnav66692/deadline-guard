@@ -86,6 +86,23 @@ int main(void) {
     st = (dg_exam_stats){300, 0, 0, 200 * 5, 200};
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_PASS);
 
+    /* Recovery from outside the envelope: one step back toward it, never further out. */
+    dg_pose below = {{-1200, 1300, -1020, 0}}, pull = {{-5000, 5000, -5000, 0}};
+    CHECK(dg_envelope_apply(&env, &below, &pull, &out) == 3);
+    CHECK(out.joint[0] == -1150 && out.joint[1] == 1250 && out.joint[2] == -1000);
+    /* From any pose inside, any request lands inside and within one step. */
+    for (int32_t p = -1000; p <= 1000; p += 37)
+        for (int32_t q = -3000; q <= 3000; q += 113) {
+            dg_pose a = {{p, -p, p, 0}}, b = {{q, -q, 2 * q, q}};
+            dg_envelope_apply(&env, &a, &b, &out);
+            CHECK(dg_envelope_ok(&env, &a, &out));
+        }
+    CHECK(dg_period_index(1000, 0, 5000) == 0);
+    dg_exam_rules zero = rules;
+    zero.min_scored = 0;
+    dg_exam_stats none = {300, 0, 0, 0, 0};
+    char why0[160];
+    CHECK(dg_exam_verdict(&none, &zero, why0, sizeof why0) == DG_EXAM_FAIL);
     CHECK(dg_input_fresh(7, 7));
     CHECK(!dg_input_fresh(6, 7));
     CHECK(!dg_input_fresh(8, 7));

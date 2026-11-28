@@ -5,8 +5,8 @@ QNX SDP 8.0 doesn't run on macOS or ARM hosts, so the host tools run in an x86_6
 ## One-time setup
 
 1. Get the free QNX 8.0 non-commercial license (qnx.com/getqnx) and download the QNX Software Center installer for Linux.
-2. Install the SDP headless into the volume. You type your myQNX login and license key into hidden prompts. A sample script is in the parent project, `tools/qnx-docker/install.sh`.
-3. Build the host image: `docker build -t qnx-host --platform linux/amd64 -f host.Dockerfile .` (Ubuntu 24.04 plus make, file, cpio, openssh-client).
+2. Install the SDP headless into the volume: `tools/qnx-docker/install.sh`. It finds the newest `qnx-setup-*-linux.run` in `~/Downloads` and asks for your myQNX login and license key in hidden prompts. Nothing is saved to the repo.
+3. Build the host image: `docker build -t qnx-host --platform linux/amd64 -f tools/qnx-docker/host.Dockerfile tools/qnx-docker` (Ubuntu 24.04 plus make, file, cpio, openssh-client).
 4. Install QEMU on the Mac: `brew install qemu`.
 
 Start Docker with a timeout, since a plain launch can leave its VM down:
