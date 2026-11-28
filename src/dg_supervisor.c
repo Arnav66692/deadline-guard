@@ -14,7 +14,6 @@
 #include <sys/mman.h>
 #include "dg_os.h"
 #include "dg_joint.h"
-#include "dg_nn.h"
 #include "dg_proto.h"
 
 #define DG_PULSE_TICK (_PULSE_CODE_MINAVAIL + 1)
@@ -33,10 +32,11 @@ static dg_pose g_last;
    was last commanded, so speed is the difference between commands. Numbers are P3's stated assumptions. */
 static int g_room_on;
 /* Simplex (P5), off unless -F 1. On a frame the AI can't drive, the guard's own trusted controller steps
-   toward the task's goal (the same schedule as dg_policy --goal-seed) through the same checks, and the AI
-   drives again on its next good move. No STOP latch for AI faults in this mode. */
+   the arm toward a stored safe pose (-H, the centre by default) through the same checks, and the AI drives
+   again on its next good move. The guard never knows the task, so only the AI can make progress on it.
+   No STOP latch for AI faults in this mode. */
 static int g_simplex_on;
-static uint64_t g_goal_seed = 1;
+static dg_pose g_safe;
 static const jt_room g_room = {.limit = 1000, .margin = 10, .vmax = 50, .up = 6, .brake = 5};
 static dg_pose g_obs; /* the pose both AIs were shown at this frame's tick */
 static uint64_t g_obs_frame; /* the frame at whose tick g_obs was taken */
@@ -115,7 +115,7 @@ static int command(uint64_t frame, dg_cmd_kind kind, const dg_pose *pose) {
 }
 
 /* Clamps each joint so the arm can still brake before its end stop. Returns how many changed.
-   The search runs between g_last and req, both inside the envelope, so the result is too. */
+   The search runs between g_last and req, both inside the envelope after dg_envelope_apply, so the result is too. */
 static int apply_room(const dg_pose *req, dg_pose *out) {
     int changed = 0;
     for (int j = 0; j < DG_JOINTS; j++) {
@@ -134,13 +134,10 @@ static void set_speed(void) {
 
 static int apply_room(const dg_pose *req, dg_pose *out);
 
-/* The trusted controller: at most one envelope step toward the goal, then the stopping-room check. */
-static dg_pose trusted_pose(uint64_t frame) {
-    int32_t goal[DG_JOINTS];
-    dg_nn_goal(g_goal_seed, frame, goal);
-    dg_pose want, out;
-    for (int j = 0; j < DG_JOINTS; j++) want.joint[j] = goal[j];
-    dg_envelope_apply(&g_env, &g_last, &want, &out);
+/* The trusted controller: at most one envelope step toward the safe pose, then the stopping-room check. */
+static dg_pose trusted_pose(void) {
+    dg_pose out;
+    dg_envelope_apply(&g_env, &g_last, &g_safe, &out);
     if (g_room_on) {
         dg_pose stepped = out;
         apply_room(&stepped, &out);
@@ -154,7 +151,7 @@ static void issue_fallback(uint64_t frame, dg_why why) {
     set_speed();
     if (g_simplex_on) {
         g_consecutive++;
-        dg_pose p = trusted_pose(frame);
+        dg_pose p = trusted_pose();
         command(frame, DG_CMD_TRUSTED, &p);
         uint64_t done = dg_now_ns();
         if (done >= dg_fallback_limit_ns(g_log->t0_ns, g_log->period_ns, frame)) atomic_fetch_add(&g_log->late_fallbacks, 1);
@@ -372,7 +369,7 @@ static int parse_int(const char *s) {
 int main(int argc, char **argv) {
     long period_ms = 33;
     int prio = 100, cpu = 1, opt;
-    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:L:R:F:G:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:P:c:s:g:v:L:R:F:H:")) != -1) {
         switch (opt) {
         case 'p': period_ms = parse_int(optarg); break;
         case 'P': prio = parse_int(optarg); break;
@@ -383,9 +380,14 @@ int main(int argc, char **argv) {
         case 'L': g_latch_on = parse_int(optarg) != 0; break;
         case 'R': g_room_on = parse_int(optarg) != 0; break;
         case 'F': g_simplex_on = parse_int(optarg) != 0; break;
-        case 'G': g_goal_seed = (uint64_t)parse_int(optarg); break;
+        case 'H':
+            if (sscanf(optarg, "%d,%d,%d,%d", &g_safe.joint[0], &g_safe.joint[1], &g_safe.joint[2], &g_safe.joint[3]) != DG_JOINTS) {
+                fprintf(stderr, "-H needs four joint values, like -H 0,0,0,0\n");
+                return 2;
+            }
+            break;
         default:
-            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit] [-L 0|1 latch STOP] [-R 0|1 stopping room] [-F 0|1 trusted controller] [-G goal seed]\n");
+            fprintf(stderr, "usage: dg_supervisor [-p period_ms] [-P prio] [-c cpu] [-s stop_after] [-g guard_ms] [-v 0|1 speed limit] [-L 0|1 latch STOP] [-R 0|1 stopping room] [-F 0|1 trusted controller] [-H safe pose j0,j1,j2,j3]\n");
             return 2;
         }
     }

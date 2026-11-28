@@ -21,7 +21,7 @@ A client whose hello carries `DG_ROLE_CANDIDATE` becomes the examinee (`on_candi
 ## Trust
 
 - The supervisor only accepts moves from the connection that sent a clean hello first. When that connection disconnects, trust goes with it. A restarted AI has to say hello again.
-- QNX message passing raises or lowers a server to its client's priority. The supervisor resets its own priority at the start of every move it handles, so a low-priority AI can't drag it down.
+- QNX message passing normally lends a server its client's priority. The supervisor's channel is created with `_NTO_CHF_FIXED_PRIORITY`, so the kernel never lowers it to the AI's priority, even for a moment. The `prio` torture stage fails if it ever handles a message below its own priority.
 
 ## Isolation
 

@@ -17,7 +17,6 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include "dg_joint.h"
-#include "dg_nn.h"
 #include "dg_os.h"
 #include "dg_proto.h"
 
@@ -523,10 +522,10 @@ static void run_room(long frames, int *all_ok) {
     if (!ok) *all_ok = 0;
 }
 
-/* Simplex. Run against a supervisor started with -F 1 -G 1. The network drives, then is frozen for 40 frames.
-   While it's frozen every command must come from the trusted controller, with no HOLD or STOP, and must bring
-   each joint closer to the task's goal (recomputed here from the same schedule) or keep it there. Once
-   unfrozen the network must drive again within 10 frames. Coverage checks every frame as usual. */
+/* Simplex. Run against a supervisor started with -F 1 and the default safe pose (all joints at 0). The network
+   drives, then is frozen for 40 frames. While it's frozen every command must come from the trusted controller,
+   with no HOLD or STOP, and must bring each joint closer to the safe pose or keep it there. Once unfrozen the
+   network must drive again within 10 frames. Coverage checks every frame as usual. */
 static void run_simplex(long trials, int *all_ok) {
     stage s;
     marks m;
@@ -551,17 +550,15 @@ static void run_simplex(long trials, int *all_ok) {
             if (e->cmd.kind == DG_CMD_HOLD || e->cmd.kind == DG_CMD_STOP) held++;
             if (e->cmd.kind != DG_CMD_TRUSTED) continue;
             trusted++;
-            int32_t goal[DG_JOINTS];
-            dg_nn_goal(1, e->cmd.frame, goal);
             for (int j = 0; j < DG_JOINTS; j++)
-                if (abs(goal[j] - e->cmd.pose.joint[j]) > abs(goal[j] - b4->cmd.pose.joint[j])) away++;
+                if (abs(e->cmd.pose.joint[j]) > abs(b4->cmd.pose.joint[j])) away++;
         }
         reap(p);
         int ok = healthy && held == 0 && trusted >= 30 && away == 0 && back && back_frames <= 10 &&
                  sup_counter(&S->stop_latched) == 0;
         if (ok) s.passed++;
         else {
-            fprintf(stderr, "simplex trial %ld: healthy %d trusted %ld held %ld away from goal %ld back %d in %llu frames\n", i,
+            fprintf(stderr, "simplex trial %ld: healthy %d trusted %ld held %ld away from safe pose %ld back %d in %llu frames\n", i,
                     healthy, trusted, held, away, back, (unsigned long long)back_frames);
         }
         wait_frame(sup_counter(&S->current_frame) + 3, 2000);
