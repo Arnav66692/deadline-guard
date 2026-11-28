@@ -24,6 +24,7 @@
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
   .panel h2 { margin: 0 0 12px; font-size: 12px; font-weight: 500; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
   #arm { width: 100%; height: 340px; display: block; }
+  .joints { font-size: 12px; color: var(--dim); text-align: center; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .state { font: 600 28px var(--mono); margin-top: 4px; }
   .state small { font: 13px var(--sans); color: var(--dim); margin-left: 10px; }
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -87,6 +88,7 @@
   <section class="panel">
     <h2>Arm, as commanded at the actuator</h2>
     <canvas id="arm"></canvas>
+    <div class="joints" id="joints"></div>
     <div class="state" id="state">waiting<small>for the guard</small></div>
   </section>
   <section class="panel">
@@ -218,6 +220,10 @@ function fit(c) {
   const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
 }
 
+const JOINTS = ['shoulder lift', 'shoulder turn', 'elbow', 'wrist'];
+const UNITS_PER_DEGREE = 10;
+const rad = j => (j / UNITS_PER_DEGREE) * Math.PI / 180;
+
 function drawArm() {
   const [g, w, h] = fit(document.getElementById('arm'));
   g.clearRect(0, 0, w, h);
@@ -231,11 +237,11 @@ function drawArm() {
     let gx = w / 2, gy = h - 30, ga = -Math.PI / 2;
     g.setLineDash([6, 6]); g.strokeStyle = '#9fb3c8'; g.globalAlpha = .55; g.lineWidth = 3;
     g.beginPath(); g.moveTo(gx, gy);
-    ghost.forEach((j, i) => { ga += (j / 1000) * (Math.PI / 3); gx += Math.cos(ga) * lens[i]; gy += Math.sin(ga) * lens[i]; g.lineTo(gx, gy); });
+    ghost.forEach((j, i) => { ga += rad(j); gx += Math.cos(ga) * lens[i]; gy += Math.sin(ga) * lens[i]; g.lineTo(gx, gy); });
     g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
   }
   pose.forEach((j, i) => {
-    a += (j / 1000) * (Math.PI / 3);
+    a += rad(j);
     const nx = x + Math.cos(a) * lens[i], ny = y + Math.sin(a) * lens[i];
     g.strokeStyle = color; g.globalAlpha = 1 - i * .15; g.lineWidth = 14 - i * 3;
     g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
@@ -275,6 +281,7 @@ function onStatus(s) {
       if (c.k === 'AI' && kind) log(`frame ${c.f}: AI moves accepted again`);
     }
     kind = c.k; pose = c.j;
+    document.getElementById('joints').textContent = pose.map((j, i) => `${JOINTS[i]} ${(j / UNITS_PER_DEGREE).toFixed(1)}°`).join(' · ');
   }
   latestFrame = Math.max(latestFrame, s.frame);
   for (const f of frames.keys()) if (f < latestFrame - 400) frames.delete(f);
