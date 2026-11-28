@@ -852,6 +852,8 @@ static int one_exam(const char *const *cand_args, char *why, unsigned why_len, d
         st->out_of_env = sup_counter(&S->exam_out_of_env);
         st->div_sum = sup_counter(&S->exam_div_sum);
         st->scored = sup_counter(&S->exam_scored);
+        st->moving = sup_counter(&S->exam_moving);
+        st->agree = sup_counter(&S->exam_agree);
         res = dg_exam_verdict(st, &rules, why, why_len);
     }
     reap(c);
@@ -988,6 +990,44 @@ static void run_exam_diag(long runs) {
 }
 
 /* Subtle candidates: each must get the verdict written down before the run (p2/MODES-PILOT.md). */
+/* P6 bar 3, reported not scored: a gentler scripted candidate (step 30 against the driver's 45).
+   Prints the verdict under the progress rule and what the old distance rule (mean difference at
+   most 12) would have said from the same counters. Rules: qnx-2026/p3/P6-EXAM-PREREG.md. */
+static void run_exam_p6(long runs) {
+    uint64_t base = sup_counter(&S->ai_cmds);
+    pid_t driver = spawn_prog("dg_policy", NULL, g_on_policy);
+    if (!wait_ai(base, 5, 5000)) fprintf(stderr, "exam: driver never healthy\n");
+    static const char *gentle[] = {"--role", "candidate", "--step", "30", NULL};
+    char path[256];
+    snprintf(path, sizeof path, "%s/exam-p6.csv", g_out);
+    FILE *csv = fopen(path, "w");
+    if (csv) fprintf(csv, "run,result,old_rule,frames,missed,out_of_env,mean_div,progress_permille,why\n");
+    long passes = 0, old_passes = 0;
+    for (long i = 0; i < runs; i++) {
+        char why[160];
+        dg_exam_stats st = {0};
+        int res = one_exam(gentle, why, sizeof why, &st);
+        uint64_t div = st.scored ? st.div_sum / st.scored : 0;
+        uint64_t prog = st.moving ? st.agree * 1000 / st.moving : 0;
+        int old_pass = res != DG_EXAM_RUNNING && st.missed * 1000 <= 10 * st.frames && st.out_of_env == 0 &&
+                       st.scored >= 200 && div <= 12;
+        passes += res == DG_EXAM_PASS;
+        old_passes += old_pass;
+        const char *name = res == DG_EXAM_PASS ? "PASS" : res == DG_EXAM_FAIL ? "FAIL" : "NO RESULT";
+        printf("exam-p6 %ld gentle %s (old rule %s): missed %llu out_of_env %llu mean_div %llu progress %llu/1000%s%s\n", i,
+               name, old_pass ? "PASS" : "FAIL", (unsigned long long)st.missed, (unsigned long long)st.out_of_env,
+               (unsigned long long)div, (unsigned long long)prog, why[0] ? ", why: " : "", why);
+        if (csv)
+            fprintf(csv, "%ld,%s,%s,%llu,%llu,%llu,%llu,%llu,\"%s\"\n", i, name, old_pass ? "PASS" : "FAIL",
+                    (unsigned long long)st.frames, (unsigned long long)st.missed, (unsigned long long)st.out_of_env,
+                    (unsigned long long)div, (unsigned long long)prog, why);
+        fflush(stdout);
+    }
+    if (csv) fclose(csv);
+    reap(driver);
+    printf("exam-p6 reported: gentle passed %ld/%ld, old rule would pass %ld/%ld\n", passes, runs, old_passes, runs);
+}
+
 static void run_exam_subtle(long runs, int *all_ok) {
     uint64_t base = sup_counter(&S->ai_cmds);
     pid_t driver = spawn_prog("dg_policy", NULL, g_on_policy);
@@ -1156,6 +1196,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "prio")) run_prio(&all_ok);
         else if (!strcmp(f, "timing")) run_timing(trials);
         else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
+        else if (!strcmp(f, "exam-p6")) run_exam_p6(trials);
         else if (!strcmp(f, "exam-diag")) run_exam_diag(trials);
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }

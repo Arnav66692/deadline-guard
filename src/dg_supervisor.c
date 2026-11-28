@@ -209,6 +209,9 @@ static void on_tick(void) {
             } else if (g_drv_moved) {
                 atomic_fetch_add(&g_log->exam_div_sum, dg_pose_distance(&g_cand_pose, &g_drv_req));
                 atomic_fetch_add(&g_log->exam_scored, 1);
+                int agrees = dg_step_agrees(&g_obs, &g_drv_req, &g_cand_pose, g_rules.min_step);
+                if (agrees >= 0) atomic_fetch_add(&g_log->exam_moving, 1);
+                if (agrees > 0) atomic_fetch_add(&g_log->exam_agree, 1);
             }
             if (skipped) atomic_fetch_add(&g_log->exam_missed, skipped);
         }
@@ -524,6 +527,8 @@ int main(int argc, char **argv) {
             atomic_store(&g_log->exam_out_of_env, 0);
             atomic_store(&g_log->exam_div_sum, 0);
             atomic_store(&g_log->exam_scored, 0);
+            atomic_store(&g_log->exam_moving, 0);
+            atomic_store(&g_log->exam_agree, 0);
             atomic_store(&g_log->exam_stale, 0);
             atomic_fetch_add(&g_log->exam_count, 1);
             atomic_store(&g_log->exam_active, 1);

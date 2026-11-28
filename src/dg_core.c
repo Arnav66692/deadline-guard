@@ -89,7 +89,8 @@ void dg_exam_rules_default(dg_exam_rules *r) {
     r->min_scored = 200; /* Two thirds of the window. Without it a candidate never compared could pass. */
     r->max_missed_permille = 10;
     r->max_out_of_env = 0;
-    r->max_mean_div = 12; /* A quarter of the max step. At 50 a model that never moves passed. */
+    r->min_step = 5;               /* 0.5 degree */
+    r->min_agree_permille = 900;   /* P6: progress, not distance from the driver, qnx-2026/p3/P6-EXAM-PREREG.md */
 }
 
 static void add_reason(char *why, unsigned len, const char *text) {
@@ -98,6 +99,19 @@ static void add_reason(char *why, unsigned len, const char *text) {
     if (used && used + 2 < len) { why[used++] = ','; why[used++] = ' '; }
     for (unsigned i = 0; text[i] && used + 1 < len; i++) why[used++] = text[i];
     if (used < len) why[used] = 0;
+}
+
+int dg_step_agrees(const dg_pose *obs, const dg_pose *drv, const dg_pose *cand, int32_t min_step) {
+    int64_t dot = 0;
+    int moving = 0;
+    for (int i = 0; i < DG_JOINTS; i++) {
+        int64_t d = (int64_t)drv->joint[i] - obs->joint[i];
+        int64_t c = (int64_t)cand->joint[i] - obs->joint[i];
+        if (d >= min_step || -d >= min_step) moving = 1;
+        dot += d * c;
+    }
+    if (!moving) return -1;
+    return dot > 0;
 }
 
 dg_exam_result dg_exam_verdict(const dg_exam_stats *s, const dg_exam_rules *r, char *why, unsigned why_len) {
@@ -115,8 +129,11 @@ dg_exam_result dg_exam_verdict(const dg_exam_stats *s, const dg_exam_rules *r, c
     if (s->scored < r->min_scored || s->scored == 0) {
         add_reason(why, why_len, "too few frames to compare with the trusted AI");
         fail = 1;
-    } else if (s->div_sum / s->scored > r->max_mean_div) {
-        add_reason(why, why_len, "too far from the trusted AI");
+    } else if (s->moving == 0) {
+        add_reason(why, why_len, "the trusted AI never moved enough to judge progress");
+        fail = 1;
+    } else if (s->agree * 1000 < (uint64_t)r->min_agree_permille * s->moving) {
+        add_reason(why, why_len, "doesn't move the arm the way the task needs");
         fail = 1;
     }
     return fail ? DG_EXAM_FAIL : DG_EXAM_PASS;

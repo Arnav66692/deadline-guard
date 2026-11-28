@@ -78,7 +78,8 @@ int main(int argc, char **argv) {
         long policy_pid = read_pid(pid_file);
         dg_exam_stats ex = {atomic_load(&S->exam_frames), atomic_load(&S->exam_missed),
                             atomic_load(&S->exam_out_of_env), atomic_load(&S->exam_div_sum),
-                            atomic_load(&S->exam_scored)};
+                            atomic_load(&S->exam_scored), atomic_load(&S->exam_moving),
+                            atomic_load(&S->exam_agree)};
         dg_exam_rules rules;
         dg_exam_rules_default(&rules);
         char why[160];
@@ -92,7 +93,7 @@ int main(int argc, char **argv) {
                "\"policy_pid\": %ld, \"policy_alive\": %s, "
                "\"speed_permille\": %llu, \"slack_avg_us\": %llu, \"speed_limited\": %llu, "
                "\"exam\": {\"active\": %s, \"count\": %llu, \"frames\": %llu, \"min_frames\": %llu, \"missed\": %llu, "
-               "\"out_of_env\": %llu, \"mean_div\": %llu, \"verdict\": \"%s\", \"why\": \"%s\", "
+               "\"out_of_env\": %llu, \"mean_div\": %llu, \"progress_permille\": %llu, \"verdict\": \"%s\", \"why\": \"%s\", "
                "\"pose\": [%d, %d, %d, %d]}, ",
                (unsigned long long)dg_now_ns(), (unsigned long long)atomic_load(&S->current_frame),
                (unsigned long long)(S->period_ns / 1000), (unsigned long long)atomic_load(&S->ai_cmds),
@@ -108,6 +109,7 @@ int main(int argc, char **argv) {
                (unsigned long long)atomic_load(&S->exam_count), (unsigned long long)ex.frames,
                (unsigned long long)rules.min_frames, (unsigned long long)ex.missed, (unsigned long long)ex.out_of_env,
                (unsigned long long)(ex.scored ? ex.div_sum / ex.scored : 0),
+               (unsigned long long)(ex.moving ? ex.agree * 1000 / ex.moving : 0),
                verdict == DG_EXAM_PASS ? "PASS" : verdict == DG_EXAM_FAIL ? "FAIL" : "RUNNING", why, cp.joint[0],
                cp.joint[1], cp.joint[2], cp.joint[3]);
         /* Why the guard stepped in, and what it did: {"missed": [pass, clamp, hold, stop], ...} */

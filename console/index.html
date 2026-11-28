@@ -128,7 +128,7 @@
           <div class="stat"><div class="v" id="e-frames">0</div><div class="k">frames observed</div></div>
           <div class="stat timing"><div class="v" id="e-ontime">–</div><div class="k">on time</div></div>
           <div class="stat"><div class="v" id="e-env">0</div><div class="k">outside the envelope</div></div>
-          <div class="stat"><div class="v" id="e-div">0</div><div class="k">mean difference from the driver</div></div>
+          <div class="stat"><div class="v" id="e-div">–</div><div class="k">moves the same way as the driver</div></div>
         </div>
         <div class="progress"><div id="e-progress"></div></div>
         <div class="verdict" id="e-verdict">NO EXAM<small>start one on the right</small></div>
@@ -139,7 +139,7 @@
           <button data-a="exam_bad">Exam a bad candidate<small>late 1 frame in 20, drifting</small></button>
           <button data-a="exam_end">End the exam<small>stop the candidate</small></button>
         </div>
-        <div class="note">The candidate gets the same frame and the same view of the arm as the driver, and its moves never reach the motors. Its security type can't reach the actuator either. Pass needs 300 frames, at most 1% missed, nothing outside the envelope, and a mean difference of at most 12 from the driver, a quarter of one move.</div>
+        <div class="note">The candidate gets the same frame and the same view of the arm as the driver, and its moves never reach the motors. Its security type can't reach the actuator either. Pass needs 300 frames, at most 1% missed, nothing outside the envelope, and, whenever the driving AI moves, moving the arm the same way at least 90% of the time. It doesn't have to copy the driver, only head the same way.</div>
       </div>
     </div>
   </section>
@@ -320,7 +320,7 @@ function onStatus(s) {
   document.getElementById('e-frames').textContent = e.frames;
   document.getElementById('e-ontime').textContent = e.frames ? `${(100 * (e.frames - e.missed) / e.frames).toFixed(1)}%` : '–';
   document.getElementById('e-env').textContent = e.out_of_env;
-  document.getElementById('e-div').textContent = e.mean_div;
+  document.getElementById('e-div').textContent = e.frames ? `${(e.progress_permille / 10).toFixed(1)}%` : '–';
   document.getElementById('e-progress').style.width = `${Math.min(100, 100 * e.frames / e.min_frames)}%`;
   const v = document.getElementById('e-verdict');
   if (!e.count) { v.className = 'verdict'; v.innerHTML = 'NO EXAM<small>start one on the right</small>'; }
