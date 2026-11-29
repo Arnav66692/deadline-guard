@@ -990,14 +990,14 @@ static void run_exam_diag(long runs) {
 }
 
 /* Subtle candidates: each must get the verdict written down before the run (p2/MODES-PILOT.md). */
-/* P6 bar 3, reported not scored: a gentler scripted candidate (step 30 against the driver's 45).
+/* P6b bar 1, reported not scored: a gentler scripted candidate, the driver's trajectory with moves capped at 30, not 45.
    Prints the verdict under the progress rule and what the old distance rule (mean difference at
    most 12) would have said from the same counters. Rules: qnx-2026/p3/P6-EXAM-PREREG.md. */
 static void run_exam_p6(long runs) {
     uint64_t base = sup_counter(&S->ai_cmds);
     pid_t driver = spawn_prog("dg_policy", NULL, g_on_policy);
     if (!wait_ai(base, 5, 5000)) fprintf(stderr, "exam: driver never healthy\n");
-    static const char *gentle[] = {"--role", "candidate", "--step", "30", NULL};
+    static const char *gentle[] = {"--role", "candidate", "--cap", "30", NULL};
     char path[256];
     snprintf(path, sizeof path, "%s/exam-p6.csv", g_out);
     FILE *csv = fopen(path, "w");

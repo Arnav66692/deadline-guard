@@ -30,12 +30,12 @@ static int32_t target_at(uint64_t frame, int32_t step, int32_t amp) {
 
 /* The move for a frame, from the frame number and what the supervisor says the arm is doing.
    Two copies given the same frame and observation make the same move. */
-static void plan_move(uint64_t frame, const dg_pose *obs, int32_t step, int32_t amp, dg_pose *out) {
+static void plan_move(uint64_t frame, const dg_pose *obs, int32_t step, int32_t cap, int32_t amp, dg_pose *out) {
     int32_t target = target_at(frame, step, amp);
     for (int j = 0; j < DG_JOINTS; j++) {
         int32_t d = target - obs->joint[j];
-        if (d > step) d = step;
-        if (d < -step) d = -step;
+        if (d > cap) d = cap;
+        if (d < -cap) d = -cap;
         out->joint[j] = obs->joint[j] + d;
     }
 }
@@ -45,7 +45,7 @@ static void usage(void) {
             "usage: dg_policy [--prio N] [--cpu N] [--work-ms N] [--pid-file F]\n"
             "  [--crash-after N] [--hang-after N] [--late-every K --late-ms X]\n"
             "  [--bad-every K] [--hog] [--try-actuator N]\n"
-            "  [--role driver|candidate] [--step N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n"
+            "  [--role driver|candidate] [--step N] [--cap N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n"
             "  [--nn 1|2] [--goal-seed N] [--stats-every N] [--nn-think-ms N] [--stale-obs-every K] [--wall]\n");
 }
 
@@ -89,7 +89,7 @@ static int try_actuator(long n) {
 int main(int argc, char **argv) {
     long prio = 10, cpu = -1, work_ms = 5, crash_after = 0, hang_after = 0;
     long late_every = 0, late_ms = 0, bad_every = 0, try_n = 0;
-    long step = 45, amp = 900, drift = 0, slow_ms = 25, bias = 0;
+    long step = 45, cap = -1, amp = 900, drift = 0, slow_ms = 25, bias = 0;
     long nn = 0, goal_seed = 1, stats_every = 1000, nn_think_ms = 0, stale_obs_every = 0;
     int do_hog = 0, role = DG_ROLE_DRIVER, wall = 0;
     const char *pid_file = NULL;
@@ -99,7 +99,7 @@ int main(int argc, char **argv) {
         {"crash-after", 1, 0, 'C'}, {"hang-after", 1, 0, 'H'}, {"late-every", 1, 0, 'l'},
         {"late-ms", 1, 0, 'L'},     {"bad-every", 1, 0, 'b'}, {"hog", 0, 0, 'g'},
         {"try-actuator", 1, 0, 't'}, {"pid-file", 1, 0, 'f'}, {"role", 1, 0, 'r'},
-        {"step", 1, 0, 's'},        {"amp", 1, 0, 'a'},      {"drift", 1, 0, 'd'}, {"slow-ms", 1, 0, 'S'},
+        {"step", 1, 0, 's'}, {"cap", 1, 0, 1001},        {"amp", 1, 0, 'a'},      {"drift", 1, 0, 'd'}, {"slow-ms", 1, 0, 'S'},
         {"bias", 1, 0, 'B'},        {"nn", 1, 0, 'n'},       {"goal-seed", 1, 0, 'G'},
         {"stats-every", 1, 0, 'E'}, {"nn-think-ms", 1, 0, 'K'}, {"stale-obs-every", 1, 0, 'O'}, {"wall", 0, 0, 'W'}, {0, 0, 0, 0}};
     int o;
@@ -118,6 +118,7 @@ int main(int argc, char **argv) {
         case 'f': pid_file = optarg; break;
         case 'r': role = strcmp(optarg, "candidate") == 0 ? DG_ROLE_CANDIDATE : DG_ROLE_DRIVER; break;
         case 's': step = strtol(optarg, NULL, 10); break;
+        case 1001: cap = strtol(optarg, NULL, 10); break;
         case 'a': amp = strtol(optarg, NULL, 10); break;
         case 'd': drift = strtol(optarg, NULL, 10); break;
         case 'S': slow_ms = strtol(optarg, NULL, 10); break;
@@ -222,7 +223,7 @@ int main(int argc, char **argv) {
             for (int j = 0; j < DG_JOINTS; j++)
                 m.pose.joint[j] = r.obs.joint[j] + (r.obs.joint[j] >= 0 ? (int32_t)step : -(int32_t)step);
         } else {
-            plan_move(r.frame, &r.obs, (int32_t)step, (int32_t)amp, &m.pose);
+            plan_move(r.frame, &r.obs, (int32_t)step, (int32_t)(cap < 0 ? step : cap), (int32_t)amp, &m.pose);
         }
         r = now_r;
         old = r;
