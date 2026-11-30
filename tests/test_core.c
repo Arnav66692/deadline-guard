@@ -66,25 +66,40 @@ int main(void) {
     dg_exam_rules rules;
     dg_exam_rules_default(&rules);
     char why[128];
-    dg_exam_stats st = {299, 0, 0, 0, 299};
+    dg_exam_stats st = {299, 0, 0, 0, 299, 299, 299};
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_RUNNING);
-    st = (dg_exam_stats){300, 3, 0, 300 * 10, 300};
+    st = (dg_exam_stats){300, 3, 0, 300 * 10, 300, 280, 260};
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_PASS);
-    st = (dg_exam_stats){300, 0, 0, 300 * 45, 300}; /* a model that never moves */
+    st = (dg_exam_stats){300, 0, 0, 300 * 45, 300, 280, 0}; /* a model that never moves */
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
-    st = (dg_exam_stats){300, 4, 0, 0, 300};
+    CHECK(strstr(why, "the way the task needs") != NULL);
+    st = (dg_exam_stats){300, 0, 0, 300 * 40, 300, 280, 252}; /* far from the driver, same direction: passes */
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_PASS);
+    st = (dg_exam_stats){300, 0, 0, 0, 300, 280, 251}; /* one frame under 90% */
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
-    st = (dg_exam_stats){300, 0, 1, 300 * 51, 300};
+    st = (dg_exam_stats){300, 0, 0, 0, 300, 0, 0}; /* driver never moved */
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
+    CHECK(strstr(why, "never moved enough") != NULL);
+    st = (dg_exam_stats){300, 4, 0, 0, 300, 280, 280};
+    CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
+    st = (dg_exam_stats){300, 0, 1, 300 * 51, 300, 280, 280};
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
     CHECK(why[0] && why[0] == 'm');
     printf("exam fail reasons: %s\n", why);
-    st = (dg_exam_stats){300, 0, 0, 0, 0}; /* never compared with the driver, used to pass */
+    st = (dg_exam_stats){300, 0, 0, 0, 0, 0, 0}; /* never compared with the driver, used to pass */
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
     CHECK(strstr(why, "too few frames") != NULL);
-    st = (dg_exam_stats){300, 0, 0, 199 * 5, 199}; /* one short of the compared-frames minimum */
+    st = (dg_exam_stats){300, 0, 0, 199 * 5, 199, 199, 199}; /* one short of the compared-frames minimum */
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_FAIL);
-    st = (dg_exam_stats){300, 0, 0, 200 * 5, 200};
+    st = (dg_exam_stats){300, 0, 0, 200 * 5, 200, 200, 200};
     CHECK(dg_exam_verdict(&st, &rules, why, sizeof why) == DG_EXAM_PASS);
+    /* Progress per frame. */
+    dg_pose o = {{0, 0, 0, 0}}, dmove = {{10, 0, -6, 0}}, same = {{3, 0, -1, 0}}, back = {{-3, 0, 1, 0}}, still = {{0, 0, 0, 0}};
+    CHECK(dg_step_agrees(&o, &dmove, &same, 5) == 1);
+    CHECK(dg_step_agrees(&o, &dmove, &back, 5) == 0);
+    CHECK(dg_step_agrees(&o, &dmove, &still, 5) == 0);
+    dg_pose tiny = {{4, -4, 0, 0}};
+    CHECK(dg_step_agrees(&o, &tiny, &same, 5) == -1);
 
     /* Recovery from outside the envelope: one step back toward it, never further out. */
     dg_pose below = {{-1200, 1300, -1020, 0}}, pull = {{-5000, 5000, -5000, 0}};
@@ -100,7 +115,7 @@ int main(void) {
     CHECK(dg_period_index(1000, 0, 5000) == 0);
     dg_exam_rules zero = rules;
     zero.min_scored = 0;
-    dg_exam_stats none = {300, 0, 0, 0, 0};
+    dg_exam_stats none = {300, 0, 0, 0, 0, 0, 0};
     char why0[160];
     CHECK(dg_exam_verdict(&none, &zero, why0, sizeof why0) == DG_EXAM_FAIL);
     CHECK(dg_input_fresh(7, 7));

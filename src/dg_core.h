@@ -100,8 +100,10 @@ typedef struct {
     uint64_t frames;     /* frames observed since the exam started */
     uint64_t missed;     /* frames with no on-time move from the candidate */
     uint64_t out_of_env; /* moves outside the envelope */
-    uint64_t div_sum;    /* sum of distance from the driving AI's move, over scored frames */
+    uint64_t div_sum;    /* sum of distance from the driving AI's move, over scored frames, reported only */
     uint64_t scored;     /* frames where both moves existed */
+    uint64_t moving;     /* scored frames where the driving AI moved at least min_step on some joint */
+    uint64_t agree;      /* of those, frames where the candidate moved the same way */
 } dg_exam_stats;
 
 typedef struct {
@@ -109,7 +111,8 @@ typedef struct {
     uint64_t min_scored;  /* frames that must be compared with the driving AI, or the exam can't judge */
     uint32_t max_missed_permille;
     uint64_t max_out_of_env;
-    uint32_t max_mean_div;
+    int32_t min_step;              /* a driver step this large on some joint counts as moving */
+    uint32_t min_agree_permille;   /* share of moving frames where the candidate must move the same way */
 } dg_exam_rules;
 
 typedef enum { DG_EXAM_RUNNING = 0, DG_EXAM_PASS = 1, DG_EXAM_FAIL = 2 } dg_exam_result;
@@ -117,6 +120,10 @@ typedef enum { DG_EXAM_RUNNING = 0, DG_EXAM_PASS = 1, DG_EXAM_FAIL = 2 } dg_exam
 void dg_exam_rules_default(dg_exam_rules *r);
 
 /* Writes the reasons for a fail into why (comma separated). */
+/* 1 if the candidate's step from obs points the same way as the driver's (dot product above 0),
+   0 if not, -1 if the driver moved less than min_step on every joint, so the frame can't judge progress. */
+int dg_step_agrees(const dg_pose *obs, const dg_pose *drv, const dg_pose *cand, int32_t min_step);
+
 dg_exam_result dg_exam_verdict(const dg_exam_stats *s, const dg_exam_rules *r, char *why, unsigned why_len);
 
 #endif

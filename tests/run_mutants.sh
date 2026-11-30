@@ -9,6 +9,12 @@ TRIALS=${TRIALS:-30}
 TORTURE_EXTRA=""
 ONLY=${ONLY:-}  # set to one case name to run just that one, for testing this script
 
+for f in "$ROOT"/build/mutants/*/dg_supervisor.c; do
+  if [ "$f" -ot "$ROOT/src/dg_supervisor.c" ]; then
+    echo "STALE MUTANTS: $f is older than src/dg_supervisor.c, so it would test old code. Run: python3 tests/make_mutants.py && scripts/qnx.sh mutants" >&2
+    exit 2
+  fi
+done
 "$Q" start && "$Q" push
 "$Q" ssh 'mkdir -p /tmp/dg/mut'
 for m in no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex no_fixed_priority; do

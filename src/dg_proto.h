@@ -104,6 +104,8 @@ typedef struct {
     atomic_uint_fast64_t exam_out_of_env;
     atomic_uint_fast64_t exam_div_sum;
     atomic_uint_fast64_t exam_scored;
+    atomic_uint_fast64_t exam_moving;    /* compared frames where the driver moved */
+    atomic_uint_fast64_t exam_agree;     /* of those, the candidate moved the same way */
     atomic_uint_fast64_t exam_stale;
     atomic_uint_fast64_t exam_count;     /* exams started since boot */
     /* Every frame and every refused move gets a reason and a response. outcome[why][do]. */
