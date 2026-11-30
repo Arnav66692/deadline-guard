@@ -119,6 +119,15 @@ Written for the rehab-arm case: the AI moves a patient's arm through an exercise
 - `tests/run_mutants.sh` builds deliberately broken supervisors (no clamping, no fallback, forwarding stale moves, no STOP latch, driver takeover, forgetting the pose on restart, no check for moves planned from an old pose, a stopping-room flag that does nothing, a trusted-controller flag that does nothing, an ordinary channel instead of a fixed-priority one, running below the AI's priority) and requires the torture run to catch every one. The real guard must pass the same stages.
 - The security policy is tested by running the AI's binary under its own type, trying to open `/dev/dg_arm0`, and comparing against the same binary in a root shell.
 
+### Latest results
+
+My own runs of this program on QNX 8.0 in QEMU (QNX confirmed that results from testing your own program are fine to publish, nothing here measures QNX itself). QEMU checks behavior, not real-time timing.
+
+- Nov 28 full regression: `kill`, `hang`, `late`, `bad` 30 of 30 each, `supervisor` 10 of 10 with no restart jumps, `latch` 5 of 5, `simplex` 10 of 10, `room` 149 commands checked with none left without stopping room, `prio` lowest handled priority 100 (the supervisor's own).
+- Nov 30 run on a quiet host: `exam` good 10 of 10 pass and bad 10 of 10 fail, all five `exam-subtle` cases right 10 of 10, `exam-p6` gentler candidate 10 of 10 pass (the old distance rule would have failed it 10 of 10), `exam-nn` v1 10 of 10, `hog` 30 of 30, and the mutation check caught 11 of 11 broken guards with both controls passing.
+
+Raw logs stay out of the repo (`results/` is gitignored).
+
 ## Limits, said plainly
 
 - The actuator is simulated. HOLD and STOP are commands in a log, not a physical brake.
