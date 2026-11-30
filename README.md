@@ -131,6 +131,8 @@ Raw logs stay out of the repo (`results/` is gitignored).
 ## Limits, said plainly
 
 - The actuator is simulated. HOLD and STOP are commands in a log, not a physical brake.
+- The freshness check trusts the frame number the AI stamps on its own move (`obs_frame`, checked in `on_action`). Deadlines use the guard's own clock and the pose the AI is shown comes from the guard, but an AI that lies about which frame it planned from could pass a move computed from old data. Fixing that means the guard checking the move against data the AI can't fake, for example a token it hands out with each frame.
+- Every check is per joint. There's no check in XYZ space, so a move that's on time and inside every joint limit could still send a link into the table or into another link. A coarse Cartesian check (forward kinematics and a cylinder per link) is the obvious next layer.
 - QEMU is not a real-time platform. Timing behavior on real hardware is not established yet.
 - A fault is only visible at a frame deadline, so the time from the fault itself to the fallback can be up to about three frames, not one.
 - The envelope is hard-coded in `src/dg_core.c`.
