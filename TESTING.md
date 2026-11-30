@@ -8,7 +8,7 @@ Thanks for helping. Deadline Guard has only run in an emulator so far, and an em
 
 ## Two rules, please
 
-1. **Don't post the results anywhere public.** That includes Discord channels, GitHub and social media. The QNX license says nobody can publish performance or test results of QNX without BlackBerry's written OK. Send them to me in a DM, and I keep them private too.
+1. **Send the results to me, don't post them yourself.** QNX's rule is that results of testing this program are fine to share, but nothing that measures QNX itself, so I want to check what goes out. Send them in a DM.
 2. **Run it once and send whatever you get, pass or fail.** Please don't change the code, and don't rerun it to get a better score. A failure is a real result and I want it. If something broke during setup, that's different. Tell me and we'll sort it out.
 
 ## What you need
