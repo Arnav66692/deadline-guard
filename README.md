@@ -109,7 +109,7 @@ Written for the rehab-arm case: the AI moves a patient's arm through an exercise
 | Frozen AI wakes up after a STOP | Arm lurches back into motion on its own | STOP latches until an operator re-arms | `issue_fallback` and `on_action` in `src/dg_supervisor.c` | `latch` | `no_latch` |
 | A second AI tries to drive | Two controllers fight over the arm | A new driver is refused while a healthy one is driving | the hello check in `main`, `src/dg_supervisor.c` | `latch` | `takeover` |
 | AI tries to reach the motors directly | Every check above is skipped | The security policy only lets the guard's type connect to the motor driver | `config/secpol.pol`, `try_actuator` in `src/dg_policy.c` | secure-image bypass check | none |
-| Guard itself dies | Nobody is checking the arm | Motor driver stops on its own when the guard goes quiet, and a restarted guard starts from the arm's real pose | `on_watchdog` in `src/dg_actuator.c`, restart pose in `main`, `src/dg_supervisor.c` | `supervisor` | `no_restore` |
+| Guard itself dies | Nobody is checking the arm | Motor driver stops on its own when the guard goes quiet, and a restarted guard starts from the last pose the motor driver was commanded to | `on_watchdog` in `src/dg_actuator.c`, restart pose in `main`, `src/dg_supervisor.c` | `supervisor` | `no_restore` |
 | A new model version is worse | Unsafe model reaches the patient after an update | Exam mode runs the candidate beside the driver and fails it before it gets the motors | `dg_exam_verdict` in `src/dg_core.c` | `exam` | none yet |
 | Motor driver process dies or hangs | Nothing in software can stop the arm | Not handled here, see Limits | | | |
 

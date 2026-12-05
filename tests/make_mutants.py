@@ -28,6 +28,9 @@ MUTANTS = {
     "no_stop_room": ("        if (g_room_on) {\n",
                      "        if (0) {\n"),
     # The trusted-controller flag does nothing, so AI faults fall back to HOLD. Expect: simplex stage fails.
+    # Out-of-envelope moves still count after the exam window, so a given verdict can flip. Expect: exam-subtle fails.
+    "exam_not_final": ("        if (atomic_load(&g_log->exam_frames) < g_rules.min_frames && !dg_envelope_ok(&g_env, &g_obs, &m->pose))\n",
+                       "        if (!dg_envelope_ok(&g_env, &g_obs, &m->pose))\n"),
     "no_simplex": ("    if (g_simplex_on) {\n",
                    "    if (0) {\n"),
     # An ordinary channel, so the supervisor inherits the AI's low priority. Expect: prio stage fails.

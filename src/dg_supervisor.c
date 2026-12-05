@@ -255,7 +255,9 @@ static void on_candidate(rcvid_t rcvid, const dg_msg *m) {
             return;
         }
         /* Judged from the pose it was shown at the tick, not one the driver has moved since. */
-        if (!dg_envelope_ok(&g_env, &g_obs, &m->pose)) atomic_fetch_add(&g_log->exam_out_of_env, 1);
+        /* Only inside the exam window, so a verdict given at frame min_frames never changes. */
+        if (atomic_load(&g_log->exam_frames) < g_rules.min_frames && !dg_envelope_ok(&g_env, &g_obs, &m->pose))
+            atomic_fetch_add(&g_log->exam_out_of_env, 1);
         g_cand_pose = m->pose;
         g_log->cand_pose = m->pose;
         g_cand_served = 1;

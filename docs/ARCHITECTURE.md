@@ -16,7 +16,7 @@ On every accepted move the supervisor records the slack, the time left before th
 
 ## Exam mode
 
-A client whose hello carries `DG_ROLE_CANDIDATE` becomes the examinee (`on_candidate`). It is reply-blocked and released each frame exactly like the driver, with the same frame number and the same observation, the pose last commanded at the actuator. Its move is checked against the envelope from that observation and stored. It is never written to the actuator. At each tick the supervisor scores the frame that closed: missed if no on-time move, otherwise the distance from the driver's move for the same frame (`dg_pose_distance`). `dg_exam_verdict` applies the rules. A new candidate hello starts a fresh exam.
+A client whose hello carries `DG_ROLE_CANDIDATE` becomes the examinee (`on_candidate`). It is reply-blocked and released each frame exactly like the driver, with the same frame number and the same observation, the pose last commanded at the actuator. Its move is checked against the envelope from that observation and stored. It is never written to the actuator. At each tick the supervisor scores the frame that closed: missed if no on-time move, otherwise whether the candidate moved the same way as the driver whenever the driver moved at least half a degree (`dg_step_agrees`). The distance from the driver (`dg_pose_distance`) is still recorded but not scored. Scoring, including envelope misses, stops at the end of the 300-frame window, so a verdict never changes once given. `dg_exam_verdict` applies the rules. A new candidate hello starts a fresh exam.
 
 ## Trust
 

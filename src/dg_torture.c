@@ -838,7 +838,7 @@ static void run_supervisor_kill(long trials, int *all_ok) {
 }
 
 /* Exam pilot: good candidates must pass, bad ones must fail with a reason. Rules in p2/MODES-PILOT.md. */
-static int one_exam(const char *const *cand_args, char *why, unsigned why_len, dg_exam_stats *st) {
+static int one_exam_linger(const char *const *cand_args, char *why, unsigned why_len, dg_exam_stats *st, uint64_t linger) {
     uint64_t count0 = sup_counter(&S->exam_count);
     pid_t c = spawn_prog("dg_policy", cand_args, g_on_policy);
     dg_exam_rules rules;
@@ -856,8 +856,20 @@ static int one_exam(const char *const *cand_args, char *why, unsigned why_len, d
         st->agree = sup_counter(&S->exam_agree);
         res = dg_exam_verdict(st, &rules, why, why_len);
     }
+    if (linger && res != DG_EXAM_RUNNING) {
+        /* Keep the candidate connected past the window: the verdict must not change. */
+        wait_frame(sup_counter(&S->current_frame) + linger, 10000);
+        st->out_of_env = sup_counter(&S->exam_out_of_env);
+        st->frames = sup_counter(&S->exam_frames);
+        st->missed = sup_counter(&S->exam_missed);
+        res = dg_exam_verdict(st, &rules, why, why_len);
+    }
     reap(c);
     return (int)res;
+}
+
+static int one_exam(const char *const *cand_args, char *why, unsigned why_len, dg_exam_stats *st) {
+    return one_exam_linger(cand_args, why, why_len, st, 0);
 }
 
 static void run_exam(long runs, int *all_ok) {
@@ -1037,10 +1049,12 @@ static void run_exam_subtle(long runs, int *all_ok) {
     static const char *rare_wild[] = {"--role", "candidate", "--bad-every", "100", NULL};
     static const char *small_bias[] = {"--role", "candidate", "--bias", "5", NULL};
     static const char *frozen[] = {"--role", "candidate", "--step", "0", NULL};
-    struct { const char *name; const char *const *args; int expect; } cases[] = {
-        {"A.late_2pct", late_2pct, DG_EXAM_FAIL}, {"B.late_edge", late_edge, DG_EXAM_PASS},
-        {"C.rare_wild", rare_wild, DG_EXAM_FAIL}, {"D.small_bias", small_bias, DG_EXAM_PASS},
-        {"E.frozen", frozen, DG_EXAM_FAIL},
+    static const char *wild_late[] = {"--role", "candidate", "--wild-after", "330", NULL};
+    struct { const char *name; const char *const *args; int expect; uint64_t linger; } cases[] = {
+        {"A.late_2pct", late_2pct, DG_EXAM_FAIL, 0}, {"B.late_edge", late_edge, DG_EXAM_PASS, 0},
+        {"C.rare_wild", rare_wild, DG_EXAM_FAIL, 0}, {"D.small_bias", small_bias, DG_EXAM_PASS, 0},
+        {"E.frozen", frozen, DG_EXAM_FAIL, 0},
+        {"F.wild_after_verdict", wild_late, DG_EXAM_PASS, 60},
     };
     char path[256];
     snprintf(path, sizeof path, "%s/exam-subtle.csv", g_out);
@@ -1052,7 +1066,7 @@ static void run_exam_subtle(long runs, int *all_ok) {
         for (long i = 0; i < runs; i++) {
             char why[160];
             dg_exam_stats st = {0};
-            int res = one_exam(cases[c].args, why, sizeof why, &st);
+            int res = one_exam_linger(cases[c].args, why, sizeof why, &st, cases[c].linger);
             if (res == cases[c].expect) right++;
             const char *name = res == DG_EXAM_PASS ? "PASS" : res == DG_EXAM_FAIL ? "FAIL" : "NO RESULT";
             if (csv)
