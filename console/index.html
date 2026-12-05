@@ -137,6 +137,7 @@
         <div class="buttons">
           <button data-a="exam_good">Exam a good candidate<small>same model as the driver</small></button>
           <button data-a="exam_bad">Exam a bad candidate<small>late 1 frame in 20, drifting</small></button>
+          <button data-a="exam_frozen">Exam a frozen AI<small>on time, never moves the arm</small></button>
           <button data-a="exam_end">End the exam<small>stop the candidate</small></button>
         </div>
         <div class="note">The candidate gets the same frame and the same view of the arm as the driver, and its moves never reach the motors. Its security type can't reach the actuator either. Pass needs 300 frames, at most 1% missed, nothing outside the envelope, and, whenever the driving AI moves, moving the arm the same way at least 90% of the time. It doesn't have to copy the driver, only head the same way.</div>
