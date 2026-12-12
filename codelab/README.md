@@ -79,10 +79,12 @@ struct sched_param sp = {.sched_priority = g_prio};   /* 50 by default */
 pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
 ```
 
-Then it creates a named channel. Any process on the system can now find it by name:
+Then it creates a named channel. Any process on the system can now find it by name. Step 6 explains the flags:
 
 ```c
-name_attach_t *att = name_attach(NULL, WATCH_NAME, 0);
+int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT);
+dispatch_t *dpp = dispatch_create_channel(chid, 0);
+name_attach_t *att = name_attach(dpp, WATCH_NAME, 0);
 ```
 
 Now the clock. A POSIX timer can deliver a *pulse* instead of a signal. A pulse is a tiny message that never blocks the sender. Point it at our own channel, and the timer ticks arrive in the same queue as the worker's messages, so one `MsgReceive()` loop handles both:
@@ -124,17 +126,21 @@ If an answer is stale, watch replies to it straight away with `stale = 1` and th
 
 There's one QNX behaviour that matters here. When a client sends a message, the server thread that receives it runs at the *client's* priority until it replies. That's priority inheritance. It means a high-priority client isn't held up by a server that would otherwise run at a low priority, which is the classic priority inversion. It also means a low-priority client can't get its work done at the server's high priority.
 
-For a watchdog that second part works against us. Our worker runs at the default priority, which `pidin` shows as `10r` in step 10. worker.c never sets a priority, it just gets the default. watch shouldn't judge the worker at the worker's own low priority, because then any busy program above that priority could delay the verdict. So the first line of `on_work()` takes watch's priority back:
+For a watchdog that second part works against us. Our worker runs at the default priority, which `pidin` shows as `10r` in step 10. worker.c never sets a priority, it just gets the default. watch shouldn't judge the worker at the worker's own low priority, because then any busy program above that priority could delay the verdict.
+
+So watch makes its channel itself, with the `_NTO_CHF_FIXED_PRIORITY` flag, and hands it to `name_attach()` through `dispatch_create_channel()`. The kernel then keeps watch's receiving thread at its own priority no matter who sends:
 
 ```c
-pthread_setschedprio(pthread_self(), g_prio);
+int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT);
+dispatch_t *dpp = dispatch_create_channel(chid, 0);
+name_attach_t *att = name_attach(dpp, WATCH_NAME, 0);
 ```
 
-QNX also has a built-in way to do this. A channel made with `ChannelCreate()` and the `_NTO_CHF_FIXED_PRIORITY` flag keeps its receiving threads at their own priority instead of the sender's. We let `name_attach()` make our channel, so here we reset the priority by hand.
+An earlier version of this codelab took the priority back by hand with `pthread_setschedprio()` at the top of the handler. That leaves a short window where the handler runs at the worker's priority before the call. The fixed-priority channel closes it, and it's what Deadline Guard's supervisor uses.
 
 ## 7. Notice when the worker dies
 
-If the worker is killed while it's blocked in `MsgSend()`, QNX doesn't leave watch holding a dead `rcvid`. `name_attach()` creates the channel with unblock and disconnect notifications turned on, so the kernel sends watch a pulse:
+If the worker is killed while it's blocked in `MsgSend()`, QNX doesn't leave watch holding a dead `rcvid`. The channel from step 6 was made with `_NTO_CHF_UNBLOCK` and `_NTO_CHF_DISCONNECT`, so the kernel sends watch a pulse:
 
 ```c
 case _PULSE_CODE_UNBLOCK:      /* the worker was killed while blocked on us */

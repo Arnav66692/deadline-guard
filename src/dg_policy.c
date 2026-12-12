@@ -44,7 +44,7 @@ static void usage(void) {
     fprintf(stderr,
             "usage: dg_policy [--prio N] [--cpu N] [--work-ms N] [--pid-file F]\n"
             "  [--crash-after N] [--hang-after N] [--late-every K --late-ms X]\n"
-            "  [--bad-every K] [--hog] [--try-actuator N]\n"
+            "  [--bad-every K] [--wild-after N] [--hog] [--try-actuator N]\n"
             "  [--role driver|candidate] [--step N] [--cap N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n"
             "  [--nn 1|2] [--goal-seed N] [--stats-every N] [--nn-think-ms N] [--stale-obs-every K] [--wall]\n");
 }
@@ -88,7 +88,7 @@ static int try_actuator(long n) {
 
 int main(int argc, char **argv) {
     long prio = 10, cpu = -1, work_ms = 5, crash_after = 0, hang_after = 0;
-    long late_every = 0, late_ms = 0, bad_every = 0, try_n = 0;
+    long late_every = 0, late_ms = 0, bad_every = 0, wild_after = 0, try_n = 0;
     long step = 45, cap = -1, amp = 900, drift = 0, slow_ms = 25, bias = 0;
     long nn = 0, goal_seed = 1, stats_every = 1000, nn_think_ms = 0, stale_obs_every = 0;
     int do_hog = 0, role = DG_ROLE_DRIVER, wall = 0;
@@ -97,7 +97,7 @@ int main(int argc, char **argv) {
     static struct option opts[] = {
         {"prio", 1, 0, 'P'},        {"cpu", 1, 0, 'c'},      {"work-ms", 1, 0, 'w'},
         {"crash-after", 1, 0, 'C'}, {"hang-after", 1, 0, 'H'}, {"late-every", 1, 0, 'l'},
-        {"late-ms", 1, 0, 'L'},     {"bad-every", 1, 0, 'b'}, {"hog", 0, 0, 'g'},
+        {"late-ms", 1, 0, 'L'}, {"wild-after", 1, 0, 1003},     {"bad-every", 1, 0, 'b'}, {"hog", 0, 0, 'g'},
         {"try-actuator", 1, 0, 't'}, {"pid-file", 1, 0, 'f'}, {"role", 1, 0, 'r'},
         {"step", 1, 0, 's'}, {"cap", 1, 0, 1001},        {"amp", 1, 0, 'a'},      {"drift", 1, 0, 'd'}, {"slow-ms", 1, 0, 'S'},
         {"bias", 1, 0, 'B'},        {"nn", 1, 0, 'n'},       {"goal-seed", 1, 0, 'G'},
@@ -112,6 +112,7 @@ int main(int argc, char **argv) {
         case 'H': hang_after = strtol(optarg, NULL, 10); break;
         case 'l': late_every = strtol(optarg, NULL, 10); break;
         case 'L': late_ms = strtol(optarg, NULL, 10); break;
+        case 1003: wild_after = strtol(optarg, NULL, 10); break;
         case 'b': bad_every = strtol(optarg, NULL, 10); break;
         case 'g': do_hog = 1; break;
         case 't': try_n = strtol(optarg, NULL, 10); break;
@@ -229,7 +230,7 @@ int main(int argc, char **argv) {
         old = r;
         drifted += drift; /* A slowly worsening model: each move a little further off. */
         for (int j = 0; j < DG_JOINTS; j++) m.pose.joint[j] += (int32_t)(drifted + bias);
-        if ((bad_every && n % bad_every == 0) || g_bad_once) {
+        if ((bad_every && n % bad_every == 0) || (wild_after && n > wild_after) || g_bad_once) {
             g_bad_once = 0;
             m.pose.joint[0] = 2000000000; /* Way out of the envelope. */
             m.pose.joint[1] = -2000000000;

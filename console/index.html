@@ -137,6 +137,7 @@
         <div class="buttons">
           <button data-a="exam_good">Exam a good candidate<small>same model as the driver</small></button>
           <button data-a="exam_bad">Exam a bad candidate<small>late 1 frame in 20, drifting</small></button>
+          <button data-a="exam_frozen">Exam a frozen AI<small>on time, never moves the arm</small></button>
           <button data-a="exam_end">End the exam<small>stop the candidate</small></button>
         </div>
         <div class="note">The candidate gets the same frame and the same view of the arm as the driver, and its moves never reach the motors. Its security type can't reach the actuator either. Pass needs 300 frames, at most 1% missed, nothing outside the envelope, and, whenever the driving AI moves, moving the arm the same way at least 90% of the time. It doesn't have to copy the driver, only head the same way.</div>
@@ -173,7 +174,7 @@
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const COLORS = { AI: css('--ai'), HOLD: css('--hold'), STOP: css('--stop'), WATCHDOG: css('--wd'), TRUSTED: css('--trusted') };
 const frames = new Map();   // frame number -> kind
-let last = null, pose = [0, 0, 0, 0], kind = null, denied = 0, latestFrame = 0, ghost = null, lastVerdict = null;
+let last = null, pose = [0, 0, 0, 0], kind = null, denied = 0, latestFrame = 0, ghost = null, lastVerdict = null, supPid = null;
 
 if (new URLSearchParams(location.search).has('present')) document.body.classList.add('present');
 document.addEventListener('keydown', ev => { if (ev.key === 'p' && !ev.metaKey && !ev.ctrlKey) document.body.classList.toggle('present'); });
@@ -271,6 +272,7 @@ function onStatus(s) {
   if (!s.ok) { document.getElementById('state').innerHTML = `offline<small>${s.why}</small>`; return; }
   setPill('p-sup', s.supervisor_alive); setPill('p-act', s.actuator_alive); setPill('p-ai', s.policy_alive);
   document.getElementById('p-frame').textContent = `frame ${s.frame} · ${s.period_us / 1000} ms`;
+  if (s.supervisor_pid !== supPid) { if (supPid !== null) { frames.clear(); latestFrame = 0; } supPid = s.supervisor_pid; }
   for (const c of s.cmds) {
     if (c.k === 'WATCHDOG') frames.set(c.f + 1, c.k); else frames.set(c.f, c.k);
     if (c.k !== kind) {

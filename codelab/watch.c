@@ -65,8 +65,6 @@ static void on_tick(void) {
 }
 
 static void on_work(rcvid_t rcvid, int scoid, const work_msg *m) {
-    /* The worker's message lent us its priority. Take our own back before judging it. */
-    pthread_setschedprio(pthread_self(), g_prio);
     if (scoid != g_worker_scoid) {
         if (g_worker_scoid != -1) { /* one worker at a time */
             MsgError(rcvid, EBUSY);
@@ -104,7 +102,11 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    name_attach_t *att = name_attach(NULL, WATCH_NAME, 0);
+    int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT);
+    if (chid == -1) { perror("ChannelCreate"); return 1; }
+    dispatch_t *dpp = dispatch_create_channel(chid, 0);
+    if (!dpp) { perror("dispatch_create_channel"); return 1; }
+    name_attach_t *att = name_attach(dpp, WATCH_NAME, 0);
     if (!att) { perror("name_attach"); return 1; }
 
     /* The timer delivers a pulse to our own channel, so ticks and work arrive in one queue. */

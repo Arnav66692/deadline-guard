@@ -1,10 +1,19 @@
 # Deadline Guard
 
-A supervisor prototype for QNX OS 8.0 that sits between an unreliable robot AI and the motors. The AI has to deliver every move before a 33 ms frame deadline, inside a safety envelope. If a move is missing or late, the supervisor sends HOLD, and after three missed frames STOP. A move that goes out of bounds is clamped to the envelope before it reaches the motors. STOP stays until a person re-arms the guard or a fresh AI process connects, so an AI that froze can't just wake up and keep driving. The AI can't reach the motor driver directly, because a QNX security policy forbids it. If the supervisor itself dies, the motor driver stops on its own.
+Deadline Guard runs on QNX OS 8.0 and supervises the AI controller for a simulated robot arm. It checks each command against a 33 ms deadline and joint limits. When the AI fails, the guard can HOLD then STOP, or hand control to a bounded backup controller. The actuator has its own watchdog, and a QNX security policy blocks direct access from the AI.
 
-Status: prototype. The AI is a small neural network (1,476 weights, trained on a laptop to reach goal poses, `nn/train.py`) that can also be made to fail on command, and the actuator is simulated. It runs on QNX 8.0 in QEMU. Real-time performance on hardware and physical stopping are not established yet.
+Built for the QNX Global Hackathon, Robotics & Medical. The tested target is x86-64 QEMU with a simulated actuator. Physical braking and hardware timing remain unmeasured.
 
-Built for the QNX Global Hackathon (Robotics & Medical).
+## Quick start
+
+Run these commands after completing the [QNX SDP 8.0 and QEMU setup](docs/RUNBOOK.md#one-time-setup).
+
+```bash
+scripts/qnx.sh secure
+scripts/demo.sh --secure
+```
+
+Open the [operator console](http://127.0.0.1:8765). Click **Kill the AI** to see the backup take over and SLM restart the policy. Then run **Exam a good candidate** and **Exam a frozen AI** to compare a pass with a failure for lack of movement. [Detailed checks](docs/RUNBOOK.md#enforced-security-policy) · [Dec 10 results](#latest-results)
 
 ## Two modes
 
@@ -82,7 +91,7 @@ python3 nn/check_c.py --run results/nn-run1
 
 ## Operator console
 
-`scripts/demo.sh --secure` boots the enforced image, sets the actuator watchdog to 150 ms for QEMU (see Limits), starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. A table shows why the guard stepped in and what it did, frame by frame since start. Open it as `http://127.0.0.1:8765/?present`, or press `p`, for presentation mode, which hides the measured timing numbers for recordings. Buttons kill, freeze, delay, slow down or corrupt the AI, hog both CPUs, try the bypass, kill or restart the supervisor, and run an exam on a good or a bad candidate, with the candidate drawn as a dashed ghost arm.
+`scripts/demo.sh --secure` boots the enforced image, sets the actuator watchdog to 150 ms for QEMU (see Limits), starts the guard with SLM owning the AI, and opens a live console at `http://127.0.0.1:8765`. It shows the arm as commanded at the actuator, the last 300 frames (AI move, HOLD, STOP, actuator stopped alone), counters, and a plain-language log. A table shows why the guard stepped in and what it did, frame by frame since start. Open it as `http://127.0.0.1:8765/?present`, or press `p`, for presentation mode, which hides the measured timing numbers for recordings. Buttons kill, freeze, delay, slow down or corrupt the AI, hog both CPUs, try the bypass, kill or restart the supervisor, and run an exam on a good, bad or frozen candidate. The dashed arm shows the candidate’s proposed position.
 
 The console reads `dg_status`, which maps the shared logs read-only and prints one JSON line every 50 ms. The server (`console/server.py`) is Python standard library only.
 
@@ -109,7 +118,7 @@ Written for the rehab-arm case: the AI moves a patient's arm through an exercise
 | Frozen AI wakes up after a STOP | Arm lurches back into motion on its own | STOP latches until an operator re-arms | `issue_fallback` and `on_action` in `src/dg_supervisor.c` | `latch` | `no_latch` |
 | A second AI tries to drive | Two controllers fight over the arm | A new driver is refused while a healthy one is driving | the hello check in `main`, `src/dg_supervisor.c` | `latch` | `takeover` |
 | AI tries to reach the motors directly | Every check above is skipped | The security policy only lets the guard's type connect to the motor driver | `config/secpol.pol`, `try_actuator` in `src/dg_policy.c` | secure-image bypass check | none |
-| Guard itself dies | Nobody is checking the arm | Motor driver stops on its own when the guard goes quiet, and a restarted guard starts from the arm's real pose | `on_watchdog` in `src/dg_actuator.c`, restart pose in `main`, `src/dg_supervisor.c` | `supervisor` | `no_restore` |
+| Guard itself dies | Nobody is checking the arm | Motor driver stops on its own when the guard goes quiet, and a restarted guard starts from the last pose the motor driver was commanded to | `on_watchdog` in `src/dg_actuator.c`, restart pose in `main`, `src/dg_supervisor.c` | `supervisor` | `no_restore` |
 | A new model version is worse | Unsafe model reaches the patient after an update | Exam mode runs the candidate beside the driver and fails it before it gets the motors | `dg_exam_verdict` in `src/dg_core.c` | `exam` | none yet |
 | Motor driver process dies or hangs | Nothing in software can stop the arm | Not handled here, see Limits | | | |
 
@@ -117,11 +126,23 @@ Written for the rehab-arm case: the AI moves a patient's arm through an exercise
 
 - `dg_torture` stages: `kill`, `hang`, `late`, `hog`, `bad`, `slm`, `supervisor` (also checks that the replacement supervisor's first command is a legal step from where the arm stopped), `exam` (good candidates must pass, bad ones must fail with a reason), `latch` (a second driver is refused, STOP holds after the frozen AI wakes up, and the AI moves again only after a re-arm), `why` (late answers, moves planned from an old pose and out-of-bounds moves each get the right reason, and a clean drive stays under 1% interventions), `prio` (the lowest priority the supervisor ever handled a message at must be its own, never the AI's), `room` (an AI drives every joint at the nearer end stop, and with `-R 1` every command checked from the actuator's own log must leave stopping room), `simplex` (with `-F 1` the AI is frozen for 40 frames, the trusted controller must keep every joint heading to the safe pose with no HOLD or STOP, and the AI must drive again within 10 frames of waking), `timing` (where a frame's time goes: release, inference, handoff, guard to actuator, write return and slack, reported, not scored) and `speed` (the same AI thinking fast, then slowly, must be allowed smaller steps when slow). Each stage checks every frame from the actuator's own log: exactly one command per frame, on time, inside the envelope, and no unexpected watchdog stop. The run fails on any miss, and fails instead of hanging if the supervisor stops advancing.
 - `tests/run_mutants.sh` builds deliberately broken supervisors (no clamping, no fallback, forwarding stale moves, no STOP latch, driver takeover, forgetting the pose on restart, no check for moves planned from an old pose, a stopping-room flag that does nothing, a trusted-controller flag that does nothing, an ordinary channel instead of a fixed-priority one, running below the AI's priority) and requires the torture run to catch every one. The real guard must pass the same stages.
-- The security policy is tested by running the AI's binary under its own type, trying to open `/dev/dg_arm0`, and comparing against the same binary in a root shell.
+- The security-policy test compares actuator access for the same binary under the AI and authorized supervisor types. [Reproduce the comparison](docs/RUNBOOK.md#enforced-security-policy).
 
 ### Latest results
 
-My own runs of this program on QNX 8.0 in QEMU (QNX confirmed that results from testing your own program are fine to publish, nothing here measures QNX itself). QEMU checks behavior, not real-time timing.
+Dec 10 release run on QNX 8.0 in x86-64 QEMU with a simulated actuator. These results measure the behavior of Deadline Guard on that target. [Tested source at `786ddbb`](https://github.com/Arnav66692/deadline-guard/tree/786ddbbea1edcf1ec7615c0708f7f615efcd2de5)
+
+| Check | Observed result |
+| --- | --- |
+| AI killed, hung, late, out of bounds or hogging a CPU | 10/10 passed for each fault |
+| Supervisor killed | The watchdog sent STOP in 10/10 trials. The replacement resumed from the last commanded pose. |
+| Backup controller | 5/5 freeze trials moved toward the resting pose and returned control to the AI. |
+| Actuator access and recovery | Under the enforced policy, the AI type opened the actuator 0/100 times and the supervisor-type control opened it 100/100 times. Backup commands preceded commands from the SLM-restarted AI. |
+| Exam | The secure demo’s good candidate passed. The frozen candidate failed for lack of movement with zero missed frames. An out-of-envelope proposal after scoring left the finished verdict unchanged in the scripted check. |
+| Stopping room | With the rule removed, 5/149 commands lacked stopping room. With it enabled, 0/149 did and the guard clamped six commands under the same simulated braking assumption. |
+| Mutation sweep | Detected 12/12 broken variants. The combined reason-logging control failed and passed when rerun separately in a fresh guest. |
+
+Two earlier QEMU runs provide additional coverage.
 
 - Nov 28 full regression: `kill`, `hang`, `late`, `bad` 30 of 30 each, `supervisor` 10 of 10 with no restart jumps, `latch` 5 of 5, `simplex` 10 of 10, `room` 149 commands checked with none left without stopping room, `prio` lowest handled priority 100 (the supervisor's own).
 - Nov 30 run on a quiet host: `exam` good 10 of 10 pass and bad 10 of 10 fail, all five `exam-subtle` cases right 10 of 10, `exam-p6` gentler candidate 10 of 10 pass (the old distance rule would have failed it 10 of 10), `exam-nn` v1 10 of 10, `hog` 30 of 30, and the mutation check caught 11 of 11 broken guards with both controls passing.

@@ -17,7 +17,7 @@ for f in "$ROOT"/build/mutants/*/dg_supervisor.c; do
 done
 "$Q" start && "$Q" push
 "$Q" ssh 'mkdir -p /tmp/dg/mut'
-for m in no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex no_fixed_priority; do
+for m in no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex no_fixed_priority exam_not_final; do
   "${SCP[@]}" "$ROOT/build/mutants/$m/dg_supervisor" "root@127.0.0.1:/tmp/dg/mut/$m"
 done
 
@@ -26,7 +26,7 @@ run_case() { # name supervisor_cmd actuator_args fault
   local name=$1 sup=$2 act=$3 fault=$4
   total=$((total + 1))
   if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then echo "  SKIPPED: $name"; return; fi
-  "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex no_fixed_priority 2>/dev/null; sleep 1; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator $act >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup $sup >supervisor.log 2>&1 </dev/null & sleep 1"
+  "$Q" ssh "slay -f dg_torture dg_policy dg_supervisor dg_actuator no_clamp no_fallback forward_stale no_latch takeover no_restore no_fresh_check no_stop_room no_simplex no_fixed_priority exam_not_final 2>/dev/null; sleep 1; cd /tmp/dg; rm -f results/*; nohup ./dg_actuator $act >actuator.log 2>&1 </dev/null & sleep 1; cd /tmp/dg; nohup $sup >supervisor.log 2>&1 </dev/null & sleep 1"
   local out rc
   out=$("$Q" ssh "cd /tmp/dg; ./dg_torture $TORTURE_EXTRA --trials $TRIALS --fault $fault </dev/null 2>/dev/null; echo rc=\$?")
   rc=$(echo "$out" | sed -n 's/^rc=//p')
@@ -43,6 +43,7 @@ TORTURE_EXTRA="--policy-nn 1" run_case takeover "./mut/takeover" "" latch
 run_case no_fresh_check "./mut/no_fresh_check" "" why
 run_case no_stop_room "./mut/no_stop_room -R 1" "" room
 run_case no_simplex "./mut/no_simplex -R 1 -F 1" "" simplex
+TRIALS=3 run_case exam_not_final "./mut/exam_not_final" "" exam-subtle
 run_case no_fixed_priority "./mut/no_fixed_priority" "" prio
 # The supervisor stage starts its replacement from --bin, so that folder must hold the broken one.
 "$Q" ssh 'rm -rf /tmp/dg/mb; mkdir -p /tmp/dg/mb; cp /tmp/dg/dg_actuator /tmp/dg/dg_policy /tmp/dg/dg_status /tmp/dg/mb/; cp /tmp/dg/mut/no_restore /tmp/dg/mb/dg_supervisor'
