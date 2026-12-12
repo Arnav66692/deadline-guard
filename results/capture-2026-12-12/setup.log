@@ -1,0 +1,30 @@
+setup start 2026-12-12 13:47:31 PST
+guest up
+start rc=0
+13:47:40
+== push 13:47:45
+push rc=0
+== guard-secure 13:47:45
+guard-secure rc=0
+== slm 13:47:48
+AI running under SLM, pid 929817
+slm rc=0
+== check 13:47:50
+QNX dg 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+  835605   1 tmp/dg/dg_actuator           100f RECEIVE        1                           
+  856086   1 tmp/dg/dg_supervisor         100f RECEIVE        1                           
+  913431   1 system/bin/slm                30r RECEIVE        1                           
+  913431   2 system/bin/slm                30r CONDVAR        (0x3f7e815f90)              
+  929817   1 tmp/dg/dg_policy              10r REPLY          856086                      
+1236994
+
+     pid tid name              
+  913431   1 slm               
+  913431   2 slm               
+ 1236994   1 dg_policy         
+---
+nn v1 inference over 1000 frames: p50 28992 ns, p99 37989 ns, max 486854 ns
+slm: Component 'dg-policy' (pid 929817) terminated by uncaught signal 9
+     pid name                             sid    pgrp    ppid   child
+ 1236994 tmp/dg/dg_policy                   1  913431  913431        
+== stop 13:48:53

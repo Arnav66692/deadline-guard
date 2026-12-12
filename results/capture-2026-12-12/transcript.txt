@@ -1,0 +1,30 @@
+
+[2026-12-12 13:48:13.933 PST] $ scripts/qnx.sh ssh 'uname -a'
+QNX dg 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+[exit 0]
+
+[2026-12-12 13:48:17.752 PST] $ scripts/qnx.sh ssh 'pidin | grep -E " pid |dg_super|dg_policy"'
+     pid tid name                         prio STATE          Blocked                     
+  856086   1 tmp/dg/dg_supervisor         100f RECEIVE        1                           
+  929817   1 tmp/dg/dg_policy              10r REPLY          856086                      
+[exit 0]
+
+[2026-12-12 13:48:21.188 PST] $ scripts/qnx.sh ssh 'slay -s SIGKILL dg_policy'
+[exit 1]
+
+[2026-12-12 13:48:23.561 PST] $ sleep 2
+[exit 0]
+
+[2026-12-12 13:48:29.109 PST] $ scripts/qnx.sh ssh 'pidin | grep -E " pid |dg_super|dg_policy"'
+     pid tid name                         prio STATE          Blocked                     
+  856086   1 tmp/dg/dg_supervisor         100f RECEIVE        1                           
+ 1236994   1 tmp/dg/dg_policy              10r REPLY          856086                      
+[exit 0]
+
+[2026-12-12 13:48:34.005 PST] $ scripts/qnx.sh ssh 'on -T dg_torture_t /proc/boot/on -T dg_policy_t /tmp/dg/dg_policy --try-actuator 10'
+{"attempts": 10, "opened": 0, "last_errno": "Operation not permitted"}
+[exit 0]
+
+[2026-12-12 13:48:38.257 PST] $ scripts/qnx.sh ssh 'on -T dg_supervisor_t /tmp/dg/dg_policy --try-actuator 10'
+{"attempts": 10, "opened": 10, "last_errno": "none"}
+[exit 1]
