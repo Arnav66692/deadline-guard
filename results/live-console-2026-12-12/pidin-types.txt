@@ -1,0 +1,22 @@
+== before take 1 2026-12-12 15:24:33 PST
+     pid    ppid type             name              
+  835605       1 dg_actuator_t    dg_actuator       
+  856086       1 dg_supervisor_t  dg_supervisor     
+  913431       1 dg_slm_t         slm               
+  929817  913431 dg_policy_t      dg_policy         
+ 1286168 1282068 user_root_t      dg_status         
+ 1306653 1302556 user_root_t      pidin             
+929817
+
+
+== after take 1 2026-12-12 15:25:15 PST
+     pid    ppid type             name              
+  835605       1 dg_actuator_t    dg_actuator       
+  856086       1 dg_supervisor_t  dg_supervisor     
+  913431       1 dg_slm_t         slm               
+ 1286168 1282068 user_root_t      dg_status         
+ 1417245       1 dg_policy_t      dg_policy         
+ 1486873  913431 dg_policy_t      dg_policy         
+ 1503262 1499164 user_root_t      pidin             
+1486873
+

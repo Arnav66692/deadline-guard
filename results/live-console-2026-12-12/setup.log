@@ -1,0 +1,26 @@
+setup start 2026-12-12 15:22:43 PST
+tree: deadline-guard/build/recording-786ddbb
+46d52e08b8735d63e94bc290b532a5a4b4b09a2eea23e4b90eb4bd72add84c55  build/vm-sec/output/ifs.bin
+1ebaa8a9bffcd6be82a4113935516a3aba176499e672450621f2c501d76b4404  build/x86_64/dg_actuator
+dc07eb7970847f933114fae2c486666d699929750d941519cfdbc06ddbea291c  build/x86_64/dg_policy
+e2b14b06330c220baf0c74f19a5609db2f61480061644d41e8954a07d982705f  build/x86_64/dg_status
+a35218369244bf721c2e696ba8ea41bbcfa70781d98d6f1267370dbd27a8abb7  build/x86_64/dg_supervisor
+115a658be368d07ce2487c9c8d01f2a2e5b75f345f9c64d1f702906f35e316d0  build/x86_64/dg_torture
+guest up
+start rc=0
+== push 15:22:52
+push rc=0
+== guard-secure 15:22:52
+guard-secure rc=0
+== slm 15:22:54
+AI running under SLM, pid 929817
+slm rc=0
+== check 15:22:57
+QNX dg 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+     pid tid name                         prio STATE          Blocked                     
+  835605   1 tmp/dg/dg_actuator           100f RECEIVE        1                           
+  856086   1 tmp/dg/dg_supervisor         100f RECEIVE        1                           
+  913431   1 system/bin/slm                30r RECEIVE        1                           
+  913431   2 system/bin/slm                30r CONDVAR        (0x36adc72f90)              
+  929817   1 tmp/dg/dg_policy              10r REPLY          856086                      
+stopped 2026-12-12 15:26:40 PST

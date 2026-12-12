@@ -1,0 +1,16 @@
+{"t": 1797117879.1969569, "event": "record_start"}
+{"t": 1797117882.19857, "event": "click", "button": "exam_good"}
+{"t": 1797117882.458981, "event": "action_response", "body": {"ok": true, "output": "exam started, good candidate"}, "request": "{\"name\":\"exam_good\"}"}
+{"t": 1797117892.438122, "event": "verdict_in_stream", "exam": {"active": true, "count": 1, "frames": 300, "min_frames": 300, "missed": 0, "out_of_env": 0, "mean_div": 0, "progress_permille": 1000, "verdict": "PASS", "why": "", "pose": [67, 78, -66, -75]}}
+{"t": 1797117892.591755, "event": "verdict_on_page", "text": "PASS\npassed screening against the trusted AI"}
+{"t": 1797117894.592619, "event": "click", "button": "exam_frozen"}
+{"t": 1797117894.848316, "event": "action_response", "body": {"ok": true, "output": "exam started, frozen candidate"}, "request": "{\"name\":\"exam_frozen\"}"}
+{"t": 1797117904.794881, "event": "verdict_in_stream", "exam": {"active": true, "count": 2, "frames": 300, "min_frames": 300, "missed": 0, "out_of_env": 0, "mean_div": 8, "progress_permille": 0, "verdict": "FAIL", "why": "doesn't move the arm the way the task needs", "pose": [-87, 605, 372, -710]}}
+{"t": 1797117904.948043, "event": "verdict_on_page", "text": "FAIL\ndoesn't move the arm the way the task needs"}
+{"t": 1797117906.949641, "event": "before_kill", "policy_pid": 929817, "frame": 4032}
+{"t": 1797117906.949701, "event": "click", "button": "kill_ai"}
+{"t": 1797117907.206951, "event": "action_response", "body": {"ok": true, "output": ""}, "request": "{\"name\":\"kill_ai\"}"}
+{"t": 1797117907.2330408, "event": "policy_dead_in_stream", "frame": 4042}
+{"t": 1797117908.261575, "event": "policy_back_in_stream", "policy_pid": 1486873, "frame": 4074}
+{"t": 1797117911.263524, "event": "state_on_page", "text": "AIdriving"}
+{"t": 1797117911.263953, "event": "record_stop", "frames": 1923}

@@ -1,0 +1,7 @@
+nn v1 inference over 1000 frames: p50 50025 ns, p99 76038 ns, max 450226 ns
+nn v1 inference over 1000 frames: p50 49025 ns, p99 88044 ns, max 810405 ns
+nn v1 inference over 1000 frames: p50 53026 ns, p99 110055 ns, max 266133 ns
+nn v1 inference over 1000 frames: p50 31015 ns, p99 67033 ns, max 170085 ns
+slm: Component 'dg-policy' (pid 929817) terminated by uncaught signal 9
+nn v1 inference over 1000 frames: p50 51025 ns, p99 84042 ns, max 332167 ns
+nn v1 inference over 1000 frames: p50 46023 ns, p99 86043 ns, max 275138 ns

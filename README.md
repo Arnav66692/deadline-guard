@@ -4,6 +4,8 @@ Deadline Guard runs on QNX OS 8.0 and supervises the AI controller for a simulat
 
 In the Dec 10 release test, a frozen AI answered on time in all 300 frames, and Exam still failed it because it never moved the arm. A deadline monitor alone would have passed it ([release log](results/release-check-2026-12-10-786ddbb.log), line 233).
 
+On Dec 12 the same Exam ran again in one recorded take of the operator console on the enforcing guest. The good candidate passed, the frozen one failed with 0 of 300 deadlines missed, and after a kill, SLM restarted the AI as a new process that `pidin` lists as `dg_policy_t` ([live take](results/live-console-2026-12-12/README.md)).
+
 Built for the QNX Global Hackathon, Robotics & Medical. The tested target is x86-64 QEMU with a simulated actuator. Physical braking and hardware timing remain unmeasured.
 
 ## Quick start

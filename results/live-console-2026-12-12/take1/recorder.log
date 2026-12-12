@@ -1,0 +1,17 @@
+15:24:39 record_start {}
+15:24:42 click {'button': 'exam_good'}
+15:24:42 action_response {'body': {'ok': True, 'output': 'exam started, good candidate'}, 'request': '{"name":"exam_good"}'}
+15:24:52 verdict_in_stream {'exam': {'active': True, 'count': 1, 'frames': 300, 'min_frames': 300, 'missed': 0, 'out_of_env': 0, 'mean_div': 0, 'progress_permille': 1000, 'verdict': 'PASS', 'why': '', 'pose': [67, 78, -66, -75]}}
+15:24:52 verdict_on_page {'text': 'PASS\npassed screening against the trusted AI'}
+15:24:54 click {'button': 'exam_frozen'}
+15:24:54 action_response {'body': {'ok': True, 'output': 'exam started, frozen candidate'}, 'request': '{"name":"exam_frozen"}'}
+15:25:04 verdict_in_stream {'exam': {'active': True, 'count': 2, 'frames': 300, 'min_frames': 300, 'missed': 0, 'out_of_env': 0, 'mean_div': 8, 'progress_permille': 0, 'verdict': 'FAIL', 'why': "doesn't move the arm the way the task needs", 'pose': [-87, 605, 372, -710]}}
+15:25:04 verdict_on_page {'text': "FAIL\ndoesn't move the arm the way the task needs"}
+15:25:06 before_kill {'policy_pid': 929817, 'frame': 4032}
+15:25:06 click {'button': 'kill_ai'}
+15:25:07 action_response {'body': {'ok': True, 'output': ''}, 'request': '{"name":"kill_ai"}'}
+15:25:07 policy_dead_in_stream {'frame': 4042}
+15:25:08 policy_back_in_stream {'policy_pid': 1486873, 'frame': 4074}
+15:25:11 state_on_page {'text': 'AIdriving'}
+15:25:11 record_stop {'frames': 1923}
+frames 1923 span 32.03213906288147
