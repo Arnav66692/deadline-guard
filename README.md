@@ -149,7 +149,7 @@ Two earlier QEMU runs provide additional coverage.
 - Nov 28 full regression: `kill`, `hang`, `late`, `bad` 30 of 30 each, `supervisor` 10 of 10 with no restart jumps, `latch` 5 of 5, `simplex` 10 of 10, `room` 149 commands checked with none left without stopping room, `prio` lowest handled priority 100 (the supervisor's own).
 - Nov 30 run on a quiet host: `exam` good 10 of 10 pass and bad 10 of 10 fail, all five `exam-subtle` cases right 10 of 10, `exam-p6` gentler candidate 10 of 10 pass (the old distance rule would have failed it 10 of 10), `exam-nn` v1 10 of 10, `hog` 30 of 30, and the mutation check caught 11 of 11 broken guards with both controls passing.
 
-Raw logs stay out of the repo (`results/` is gitignored).
+Most raw logs stay out of the repo (`results/` is gitignored). The Dec 10 release log, the Nov 30 progress-rule log and the Dec 12 recorded shell session are committed so the numbers above can be checked.
 
 ## Limits, said plainly
 
