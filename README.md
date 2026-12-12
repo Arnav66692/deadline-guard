@@ -2,6 +2,8 @@
 
 Deadline Guard runs on QNX OS 8.0 and supervises the AI controller for a simulated robot arm. It checks each command against a 33 ms deadline and joint limits. When the AI fails, the guard can HOLD then STOP, or hand control to a bounded backup controller. The actuator has its own watchdog, and a QNX security policy blocks direct access from the AI.
 
+In the Dec 10 release test, a frozen AI answered on time in all 300 frames, and Exam still failed it because it never moved the arm. A deadline monitor alone would have passed it ([release log](results/release-check-2026-12-10-786ddbb.log), line 233).
+
 Built for the QNX Global Hackathon, Robotics & Medical. The tested target is x86-64 QEMU with a simulated actuator. Physical braking and hardware timing remain unmeasured.
 
 ## Quick start
