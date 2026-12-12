@@ -17,6 +17,17 @@ perl -e 'alarm shift; exec @ARGV' 200 docker desktop start --timeout 180
 
 Stop Docker again before long QEMU runs. They compete for memory.
 
+## Secure demo
+
+Build the programs and enforcing image with QNX SDP 8.0, then start the guest and console.
+
+```bash
+scripts/qnx.sh secure
+scripts/demo.sh --secure
+```
+
+Open [the console](http://127.0.0.1:8765/?present). Kill the AI to observe backup frames and SLM recovery. To reproduce the exam verdicts, run the good candidate and then the frozen candidate. The frozen candidate returns commands on time and fails the progress check. Stop the guest and console with Ctrl-C.
+
 ## Images
 
 | Command | Image | Use |
@@ -30,7 +41,7 @@ SDP 8.0's image template copies `sshd-session` but not `sshd-auth`, so sshd exit
 ## Plain run
 
 ```bash
-scripts/qnx.sh bins && scripts/qnx.sh start && scripts/qnx.sh push && scripts/qnx.sh guard
+scripts/qnx.sh image && scripts/qnx.sh start && scripts/qnx.sh push && scripts/qnx.sh guard
 scripts/qnx.sh ssh 'cd /tmp/dg && ./dg_torture --trials 100 --fault kill,hang,late,hog,bad --out /tmp/dg/results/RUN1'
 scripts/qnx.sh fetch RUN1
 scripts/qnx.sh stop
@@ -45,12 +56,14 @@ IMG=vm-sec scripts/qnx.sh start && scripts/qnx.sh push && scripts/qnx.sh guard-s
 scripts/qnx.sh ssh 'on -T dg_torture_t /tmp/dg/dg_torture --trials 100 --policy-type dg_policy_t --out /tmp/dg/results/SEC1'
 ```
 
-Bypass test. The root shell isn't allowed to switch into the AI's type, so go through the torture type:
+With the enforcing guest and actuator running, try the same actuator open under the AI type and the authorized supervisor type.
 
 ```bash
-scripts/qnx.sh ssh 'on -T dg_torture_t /proc/boot/on -T dg_policy_t /tmp/dg/dg_policy --try-actuator 1000'
-scripts/qnx.sh ssh '/tmp/dg/dg_policy --try-actuator 1000'   # control, root shell
+scripts/qnx.sh ssh 'on -T dg_torture_t /proc/boot/on -T dg_policy_t /tmp/dg/dg_policy --try-actuator 100'
+scripts/qnx.sh ssh 'on -T dg_supervisor_t /tmp/dg/dg_policy --try-actuator 100'
 ```
+
+The Dec 10 QEMU run reported `opened: 0` under the AI type and `opened: 100` under the supervisor type. Check the JSON count. This probe returns status 1 when any open succeeds. A direct root-shell probe was also denied by the enforcing image.
 
 ## SLM restart
 
