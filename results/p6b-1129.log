@@ -1,0 +1,122 @@
+== 09:23:28 P6b start, load 8.82 10.01 11.81
+== 11:23:32 POSTPONED: load stayed at 5 or above for 2 hours before guest start, load 8.48 8.38 9.74
+== Sun 11:40:49 overnight wrapper armed, waiting until Mon 01:00
+== Mon 01:00:01 run 2 begins on dfdd7c7 (exam-1128)
+✓ Starting Docker Desktop
+== 01:00:04 P6b start, load 6.89 7.78 7.60
+guest up
+== 01:57:46 exam-p6, load before 4.97 5.54 6.04
+exam-p6 0 gentle PASS (old rule FAIL): missed 0 out_of_env 0 mean_div 14 progress 1000/1000
+exam-p6 1 gentle PASS (old rule FAIL): missed 0 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 2 gentle PASS (old rule FAIL): missed 0 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 3 gentle PASS (old rule FAIL): missed 0 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 4 gentle PASS (old rule FAIL): missed 1 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 5 gentle PASS (old rule FAIL): missed 1 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 6 gentle PASS (old rule FAIL): missed 0 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 7 gentle PASS (old rule FAIL): missed 1 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 8 gentle PASS (old rule FAIL): missed 0 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 9 gentle PASS (old rule FAIL): missed 0 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 reported: gentle passed 10/10, old rule would pass 0/10
+rc=0
+   load after 4.70 5.28 5.88
+== 01:59:34 exam, load before 4.97 5.33 5.89
+exam 0 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 0 bad  FAIL: frames 300 missed 29 out_of_env 252 mean_div 751, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 1 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 1 bad  FAIL: frames 300 missed 29 out_of_env 272 mean_div 740, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 2 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 2 bad  FAIL: frames 300 missed 29 out_of_env 253 mean_div 743, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 3 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 3 bad  FAIL: frames 300 missed 29 out_of_env 272 mean_div 747, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 4 good PASS: frames 300 missed 1 out_of_env 0 mean_div 0
+exam 4 bad  FAIL: frames 300 missed 29 out_of_env 254 mean_div 749, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 5 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 5 bad  FAIL: frames 300 missed 29 out_of_env 272 mean_div 738, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 6 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 6 bad  FAIL: frames 300 missed 29 out_of_env 252 mean_div 749, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 7 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 7 bad  FAIL: frames 300 missed 28 out_of_env 272 mean_div 743, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 8 good PASS: frames 300 missed 1 out_of_env 0 mean_div 0
+exam 8 bad  FAIL: frames 300 missed 28 out_of_env 253 mean_div 734, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 9 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 9 bad  FAIL: frames 300 missed 28 out_of_env 272 mean_div 723, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam PASS: good passed 10/10, bad failed 10/10 (with a reason 10)
+rc=0
+   load after 6.65 5.43 5.77
+== 02:09:33 exam-subtle, load before 4.33 5.33 5.64
+A.late_2pct   expected FAIL: 10/10 right
+B.late_edge   expected PASS: 10/10 right
+C.rare_wild   expected FAIL: 10/10 right
+D.small_bias  expected PASS: 10/10 right
+E.frozen      expected FAIL: 10/10 right
+exam-subtle PASS
+rc=0
+   load after 5.51 5.26 5.43
+== 02:19:28 exam-nn, load before 4.91 5.22 5.40
+exam-nn 0 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 0 v2 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 1 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 1 v2 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 2 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 2 v2 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 3 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 3 v2 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 4 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 4 v2 PASS: frames 300 missed 1 out_of_env 0 mean_div 0
+exam-nn 5 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 5 v2 PASS: frames 300 missed 1 out_of_env 0 mean_div 0
+exam-nn 6 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 6 v2 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 7 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 7 v2 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 8 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 8 v2 PASS: frames 300 missed 1 out_of_env 0 mean_div 1
+exam-nn 9 v1 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn 9 v2 PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam-nn reported: v1 passed 10/10, v2 passed 10/10
+rc=0
+   load after 5.20 5.09 5.29
+== 02:25:26 mutation check, load 4.54 5.03 5.25
+guest up
+bad   FAIL: 30/30 trials, frames 30, missing 0 dup 0 late 0 envelope 28, watchdog 0, sup_late 0, worst_tick_lag_us 11190
+  CAUGHT: no_clamp
+kill  FAIL: 0/30 trials, frames 2089, missing 1939 dup 0 late 0 envelope 0, watchdog 30, sup_late 0, worst_tick_lag_us 1
+  CAUGHT: no_fallback
+late  FAIL: 30/30 trials, frames 58, missing 0 dup 29 late 29 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 1173
+  CAUGHT: forward_stale
+latch FAIL: 0/30 trials (takeover refused, STOP held after unfreeze, moved after re-arm)
+  CAUGHT: no_latch
+latch FAIL: 0/30 trials (takeover refused, STOP held after unfreeze, moved after re-arm)
+  CAUGHT: takeover
+why clean drive, per 1000 frames: missed 6.7 guard_band 0.0 stale_input 0.0 limits 0.0 speed 16.7 latched 0.0 handoff 0.
+why FAIL: missed 37 (hold 32), stale_input 0 (AI still drove 240 frames), limits 30, clean interventions 2 in 300 frames
+  CAUGHT: no_fresh_check
+room FAIL: 30 AI commands checked, 5 without stopping room, 0 stop-room clamps, furthest command 1000
+  CAUGHT: no_stop_room
+simplex FAIL: 0/30 trials, frames 13096, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 11
+  CAUGHT: no_simplex
+prio FAIL: supervisor priority 100, lowest priority it handled a message at 10, AI drove 100 moves
+  CAUGHT: no_fixed_priority
+supervisor FAIL: actuator stopped alone 30/30, replacement running 30/30, over limit 0, restart jumps 30
+  CAUGHT: no_restore
+hog   FAIL: 30/30 trials, frames 0, missing 0 dup 0 late 0 envelope 0, watchdog 1, sup_late 89, worst_tick_lag_us 13299
+  CAUGHT: low_priority
+bad   PASS: 30/30 trials, frames 88, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 11700
+kill  PASS: 30/30 trials, frames 179, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 11700
+late  PASS: 30/30 trials, frames 60, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 11700
+hog   PASS: 30/30 trials, frames 29, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 11700
+why clean drive, per 1000 frames: missed 6.7 guard_band 0.0 stale_input 0.0 limits 0.0 speed 16.7 latched 0.0 handoff 0.
+why PASS: missed 33 (hold 32), stale_input 30 (AI still drove 59 frames), limits 30, clean interventions 2 in 300 frames
+room PASS: 29 AI commands checked, 0 without stopping room, 3 stop-room clamps, furthest command -990
+prio PASS: supervisor priority 100, lowest priority it handled a message at 100, AI drove 100 moves
+note: re-armed a latched STOP before 1 trials (left by a driver stall, or by the AI the trial before killed on purpose)
+TORTURE PASS
+rc=0
+simplex PASS: 10/10 trials, frames 519, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 110
+TORTURE PASS
+rc=0
+caught 11 of 11 broken guards
+MUTATION CHECK PASS
+== 02:45:25 all done, load 4.42 4.58 4.81
+== Mon 02:45:25 runner exit 0
+✓ Stopping Docker Desktop

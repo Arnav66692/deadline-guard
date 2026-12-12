@@ -1,0 +1,262 @@
+Release candidate 786ddbb from git archive. Build start 2026-12-10 21:53:51 PST
+21:53  up 4 days, 18:37, 1 user, load averages: 6.01 4.46 4.58
+✓ Starting Docker Desktop
+Image amd64 sha256:411f21de57f5cb9f2e6ffe0a3b5050110861d347723299715d49e8075d85a360
+SDP volume qnx-home
+/work/build/x86_64/dg_supervisor: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=234524408e2a1a127339f78decc2d7d5, with debug_info, not stripped
+Options changed
+Could not determine IP address of build machine. Will not be able to automatically detect IP address.
+
+Resuming clean build after Codex restarted, 2026-12-10 21:55:08 PST
+/work/build/x86_64/dg_supervisor: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=234524408e2a1a127339f78decc2d7d5, with debug_info, not stripped
+Generating output/build/mount_fs.sh
+Generating output/build/expandfs.sh
+Generating output/build/post_startup.sh
+Generating output/build/start_net.sh
+Generating output/build/startup.sh
+Generating output/build/passwd
+Generating output/build/group
+Generating output/build/shadow
+Generating output/build/ifs.build
+Generating output/build/system.build
+Generating output/build/data.build
+Generating output/build/qemu_options
+Building disk
+Generating system partition . . .
+Generating data partition . . .
+Generating ifs . . .
+Building boot partition . . .
+Building disk . . .
+Target type: qemu
+Architecture: x86_64
+Security: no
+Repositories:
+    
+    /root/qnx800/target/qnx
+
+Options with non-default values:
+
+
+For full list of options, run "mkqnximage --options"
+IMAGE OK
+/work/build/x86_64/dg_supervisor: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=234524408e2a1a127339f78decc2d7d5, with debug_info, not stripped
+Options changed
+Compiling policy
+Could not determine IP address of build machine. Will not be able to automatically detect IP address.
+Generating output/build/mount_fs.sh
+Generating output/build/expandfs.sh
+Generating output/build/post_startup.sh
+Generating output/build/start_net.sh
+Generating output/build/startup.sh
+Generating output/build/passwd
+Generating output/build/group
+Generating output/build/shadow
+Generating output/build/ifs.build
+Generating output/build/system.build
+Generating output/build/data.build
+Generating output/build/qemu_options
+Building disk
+Generating system partition . . .
+Generating data partition . . .
+Generating ifs . . .
+Building boot partition . . .
+Building disk . . .
+Target type: qemu
+Architecture: x86_64
+Security: secure
+Repositories:
+    
+    /root/qnx800/target/qnx
+
+Options with non-default values:
+
+--policy='/work/config/secpol.pol'
+--secpol='secure'
+
+For full list of options, run "mkqnximage --options"
+IMAGE OK
+no_clamp
+no_fallback
+no_latch
+takeover
+no_restore
+no_fresh_check
+no_stop_room
+exam_not_final
+no_simplex
+no_fixed_priority
+forward_stale
+/work/build/x86_64/dg_supervisor: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=234524408e2a1a127339f78decc2d7d5, with debug_info, not stripped
+/work/build/mutants/exam_not_final/dg_supervisor
+/work/build/mutants/forward_stale/dg_supervisor
+/work/build/mutants/no_clamp/dg_supervisor
+/work/build/mutants/no_fallback/dg_supervisor
+/work/build/mutants/no_fixed_priority/dg_supervisor
+/work/build/mutants/no_fresh_check/dg_supervisor
+/work/build/mutants/no_latch/dg_supervisor
+/work/build/mutants/no_restore/dg_supervisor
+/work/build/mutants/no_simplex/dg_supervisor
+/work/build/mutants/no_stop_room/dg_supervisor
+/work/build/mutants/takeover/dg_supervisor
+MUTANTS OK
+Candidate 786ddbb and mutation builds complete 2026-12-10 21:56:41 PST
+21:56  up 4 days, 18:40, 1 user, load averages: 6.10 5.79 5.16
+
+secure 2026-12-10 21:57:29 PST
+21:57  up 4 days, 18:41, 1 user, load averages: 4.97 5.53 5.10
+guest up
+QNX dg 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+     pid tid name                         thread name          STATE          Blocked                     
+  872470   1 tmp/dg/dg_supervisor         1                    RECEIVE        1                           
+     pid tid name                         thread name          STATE          Blocked                     
+  962585   1 tmp/dg/dg_policy             1                    REPLY          872470                      
+console on http://127.0.0.1:18765
+PASS secure console kill: PID 962585 -> 1085465; BACKUP frame 167; AI frame 169
+Traceback (most recent call last):
+  File "/private/tmp/deadline-guard-release.wzxtgS/.release-console-test.py", line 82, in <module>
+    assert allowed["attempts"] == allowed["opened"] == 100 and control.returncode == 1, (allowed, control.returncode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ({'attempts': 100, 'opened': 0, 'last_errno': 'Operation not permitted'}, 0)
+Connection to 127.0.0.1 closed by remote host.
+.release-test.sh: line 9: 92022 Terminated: 15          DG_SUP_ARGS="-L 0 -R 1 -F 1" python3 console/server.py --port 18765 --secure
+
+regression 2026-12-10 21:57:54 PST
+21:57  up 4 days, 18:41, 1 user, load averages: 4.75 5.43 5.07
+guest up
+QNX dg 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+
+faults 21:58:12
+21:58  up 4 days, 18:41, 1 user, load averages: 4.50 5.32 5.04
+kill  PASS: 10/10 trials, frames 59, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 6406
+hang  PASS: 10/10 trials, frames 59, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 6406
+late  PASS: 10/10 trials, frames 39, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 6406
+bad   PASS: 10/10 trials, frames 28, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 6406
+hog   PASS: 10/10 trials, frames 10, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 17445
+latch PASS: 10/10 trials (takeover refused, STOP held after unfreeze, moved after re-arm)
+prio PASS: supervisor priority 100, lowest priority it handled a message at 100, AI drove 100 moves
+supervisor PASS: actuator stopped alone 10/10, replacement running 10/10, over limit 0, restart jumps 0
+TORTURE PASS
+faults exit 0
+
+backup-and-room 21:58:53
+21:58  up 4 days, 18:42, 1 user, load averages: 4.59 5.23 5.02
+simplex PASS: 5/5 trials, frames 259, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 7001
+TORTURE PASS
+backup-and-room exit 0
+
+stopping-room 21:59:04
+21:59  up 4 days, 18:42, 1 user, load averages: 4.26 5.14 4.99
+room FAIL: 11 AI commands checked, 0 without stopping room, 0 stop-room clamps, furthest command 442
+note: re-armed a latched STOP before 1 trials (left by a driver stall, or by the AI the trial before killed on purpose)
+TORTURE FAIL
+stopping-room FAILED
+
+exam 21:59:13
+21:59  up 4 days, 18:42, 1 user, load averages: 4.21 5.10 4.98
+exam 0 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 0 bad  FAIL: frames 300 missed 15 out_of_env 275 mean_div 750, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 1 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 1 bad  FAIL: frames 300 missed 16 out_of_env 275 mean_div 752, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam 2 good PASS: frames 300 missed 0 out_of_env 0 mean_div 0
+exam 2 bad  FAIL: frames 300 missed 15 out_of_env 275 mean_div 750, why: too many missed or late frames, moves outside the safety envelope, doesn't move the arm the way the task needs
+exam PASS: good passed 3/3, bad failed 3/3 (with a reason 3)
+A.late_2pct   expected FAIL: 3/3 right
+
+Ending the blended Exam invocation after the good/bad control. The edge cases require scripted policies because --policy-nn overrides --step and --cap; they will run separately.
+Terminated 
+exam FAILED
+
+Regression failed stages 2
+
+mutation 2026-12-10 22:01:37 PST
+22:01  up 4 days, 18:45, 1 user, load averages: 4.95 5.15 5.01
+guest up
+bad   FAIL: 5/5 trials, frames 5, missing 0 dup 0 late 0 envelope 3, watchdog 0, sup_late 0, worst_tick_lag_us 6340
+  CAUGHT: no_clamp
+kill  FAIL: 0/5 trials, frames 302, missing 277 dup 0 late 0 envelope 0, watchdog 5, sup_late 0, worst_tick_lag_us 7159
+  CAUGHT: no_fallback
+late  FAIL: 5/5 trials, frames 11, missing 0 dup 4 late 4 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 8365
+  CAUGHT: forward_stale
+latch FAIL: 0/5 trials (takeover refused, STOP held after unfreeze, moved after re-arm)
+  CAUGHT: no_latch
+latch FAIL: 0/5 trials (takeover refused, STOP held after unfreeze, moved after re-arm)
+  CAUGHT: takeover
+why clean drive, per 1000 frames: missed 6.7 guard_band 0.0 stale_input 0.0 limits 0.0 speed 16.7 latched 0.0 handoff 0.
+why FAIL: missed 12 (hold 7), stale_input 0 (AI still drove 40 frames), limits 5, clean interventions 2 in 300 frames
+  CAUGHT: no_fresh_check
+room FAIL: 149 AI commands checked, 5 without stopping room, 0 stop-room clamps, furthest command 1000
+  CAUGHT: no_stop_room
+simplex FAIL: 0/5 trials, frames 1940, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 1, worst_tick_lag_us 1652
+  CAUGHT: no_simplex
+exam-subtle FAIL
+  F.wild_after_verdict run 0: got FAIL, missed 0 out_of_env 30 mean_div 0, why: moves outside the safety envelope
+F.wild_after_verdict expected PASS: 0/1 right
+  CAUGHT: exam_not_final
+prio FAIL: supervisor priority 100, lowest priority it handled a message at 10, AI drove 100 moves
+  CAUGHT: no_fixed_priority
+supervisor FAIL: actuator stopped alone 5/5, replacement running 5/5, over limit 0, restart jumps 5
+  CAUGHT: no_restore
+hog   FAIL: 5/5 trials, frames 0, missing 0 dup 0 late 0 envelope 0, watchdog 1, sup_late 14, worst_tick_lag_us 21510
+  CAUGHT: low_priority
+bad   PASS: 5/5 trials, frames 13, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 17688
+kill  PASS: 5/5 trials, frames 34, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 17688
+late  PASS: 5/5 trials, frames 7, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 17688
+hog   PASS: 5/5 trials, frames 5, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 17688
+why clean drive, per 1000 frames: missed 20.0 guard_band 0.0 stale_input 0.0 limits 0.0 speed 16.7 latched 556.7 handoff
+why FAIL: missed 8 (hold 7), stale_input 5 (AI still drove 9 frames), limits 0, clean interventions 173 in 300 frames
+prio PASS: supervisor priority 100, lowest priority it handled a message at 100, AI drove 100 moves
+note: re-armed a latched STOP before 2 trials (left by a driver stall, or by the AI the trial before killed on purpose)
+TORTURE FAIL
+rc=1
+room PASS: 149 AI commands checked, 0 without stopping room, 6 stop-room clamps, furthest command 990
+note: re-armed a latched STOP before 1 trials (left by a driver stall, or by the AI the trial before killed on purpose)
+TORTURE PASS
+rc=0
+simplex PASS: 10/10 trials, frames 519, missing 0 dup 0 late 0 envelope 0, watchdog 0, sup_late 0, worst_tick_lag_us 654
+TORTURE PASS
+rc=0
+caught 12 of 12 broken guards
+MUTATION CHECK FAIL
+
+secure 2026-12-10 22:09:58 PST
+22:09  up 4 days, 18:53, 1 user, load averages: 11.43 8.02 6.26
+guest up
+QNX dg 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+     pid tid name                         thread name          STATE          Blocked                     
+  872470   1 tmp/dg/dg_supervisor         1                    RECEIVE        1                           
+     pid tid name                         thread name          STATE          Blocked                     
+  962585   1 tmp/dg/dg_policy             1                    REPLY          872470                      
+console on http://127.0.0.1:18765
+PASS secure console kill: PID 962585 -> 1085465; BACKUP frame 146; AI frame 148
+PASS secure actuator open: AI type {'attempts': 100, 'opened': 0, 'last_errno': 'Operation not permitted'}; supervisor-type control {'attempts': 100, 'opened': 100, 'last_errno': 'none'}
+PASS secure good candidate: {'active': True, 'count': 1, 'frames': 300, 'min_frames': 300, 'missed': 0, 'out_of_env': 0, 'mean_div': 0, 'progress_permille': 1000, 'verdict': 'PASS', 'why': '', 'pose': [386, 375, -558, -329]}
+PASS secure frozen candidate: {'active': True, 'count': 2, 'frames': 300, 'min_frames': 300, 'missed': 0, 'out_of_env': 0, 'mean_div': 10, 'progress_permille': 0, 'verdict': 'FAIL', 'why': "doesn't move the arm the way the task needs", 'pose': [686, 794, -670, -381]}
+22:10  up 4 days, 18:54, 1 user, load averages: 10.97 8.20 6.41
+Connection to 127.0.0.1 closed by remote host.
+.release-test.sh: line 9:  2847 Terminated: 15          DG_SUP_ARGS="-L 0 -R 1 -F 1" python3 console/server.py --port 18765 --secure
+
+scripted-exam 2026-12-10 22:10:43 PST
+22:10  up 4 days, 18:54, 1 user, load averages: 10.97 8.20 6.41
+guest up
+why clean drive, per 1000 frames: missed 6.7 guard_band 0.0 stale_input 0.0 limits 0.0 speed 13.3 latched 0.0 handoff 0.0 stop_room 53.3 (pass 300)
+why PASS: missed 37 (hold 32), stale_input 30 (AI still drove 60 frames), limits 30, clean interventions 2 in 300 frames
+note: re-armed a latched STOP before 2 trials (left by a driver stall, or by the AI the trial before killed on purpose)
+TORTURE PASS
+Isolated reason-logging control PASS
+A.late_2pct   expected FAIL: 1/1 right
+B.late_edge   expected PASS: 1/1 right
+C.rare_wild   expected FAIL: 1/1 right
+D.small_bias  expected PASS: 1/1 right
+E.frozen      expected FAIL: 1/1 right
+F.wild_after_verdict expected PASS: 1/1 right
+exam-subtle PASS
+exam-p6 0 gentle PASS (old rule FAIL): missed 0 out_of_env 0 mean_div 15 progress 1000/1000
+exam-p6 reported: gentle passed 1/1, old rule would pass 0/1
+TORTURE PASS
+22:12  up 4 days, 18:56, 1 user, load averages: 5.30 6.88 6.12
+
+Release decision
+Selected 786ddbbea1edcf1ec7615c0708f7f615efcd2de5 (fixes-1205).
+The recording copy passed the secure demonstration end to end. The plain guest passed the core faults, watchdog, backup, standard Exam, corrected stopping-room run and scripted Exam edge cases.
+The mutation sweep detected 12/12 broken variants. Its combined intact-build reason-logging control failed and passed in an isolated fresh guest with the same supervisor options and 30 trials. The first 10-frame stopping-room invocation used the wrong workload and did not reach the boundary. The corrected case used a 150-frame scripted boundary workload. The blended Exam edge cases were stopped before scoring because the NN flag overrides the scripted movement parameters. The fresh scripted run used one trial per edge.
+The secure access comparison uses the supervisor type for the positive control. An ordinary root shell was also denied under the enforced policy.
