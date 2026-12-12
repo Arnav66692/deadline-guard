@@ -99,4 +99,4 @@ The page shows frames observed 300, outside the envelope 0, and moves the same w
 
 ## What is in the repo
 
-The raw screencast frames (1,923 JPEGs, about 411 MB) and the 60 fps master are not committed. `take1/frames.tsv` keeps the capture time of every frame by file name. The 30 s cut is `deadline-guard-live-console-30s.mp4`.
+The raw screencast frames (1,923 JPEGs, about 411 MB) and the 60 fps master are not committed. `supervisor.log` is committed and is empty, because the supervisor printed nothing during the take. `take1/frames.tsv` keeps the capture time of every frame by file name. The 30 s cut is `deadline-guard-live-console-30s.mp4`.
