@@ -11,7 +11,7 @@
 /* The goal for a frame. Anyone with the same seed and frame gets the same goal. */
 void dg_nn_goal(uint64_t seed, uint64_t frame, int32_t goal[DG_JOINTS]);
 
-/* One move from the network. version 1 or 2. Returns -1 for an unknown version. */
+/* One move from the network. version 1 to 5 (3 to 5 are the P8 retrains). Returns -1 for an unknown version. */
 int dg_nn_move(int version, const int32_t pose[DG_JOINTS], const int32_t goal[DG_JOINTS], int32_t move[DG_JOINTS]);
 
 #endif

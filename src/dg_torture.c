@@ -973,6 +973,35 @@ static void run_exam_nn(long runs) {
     printf("exam-nn reported: v1 passed %ld/%ld, v2 passed %ld/%ld\n", passes[0], runs, passes[1], runs);
 }
 
+/* P8, qnx-2026/p3/P8-RETRAIN-PREREG.md: networks retrained on new data. v3 has correct labels, v5 has joints 1 and
+   2's labels swapped. v4 (joint 3 flipped) missed the host bar and is not run here. Needs --policy-nn 1. */
+static void run_exam_p8(long runs) {
+    uint64_t base = sup_counter(&S->ai_cmds);
+    pid_t driver = spawn_prog("dg_policy", NULL, g_on_policy);
+    if (!wait_ai(base, 5, 5000)) fprintf(stderr, "exam: driver never healthy\n");
+    static const char *v3[] = {"--role", "candidate", "--nn", "3", NULL};
+    static const char *v5[] = {"--role", "candidate", "--nn", "5", NULL};
+    static const char *const *cands[2] = {v3, v5};
+    static const int names[2] = {3, 5};
+    long passes[2] = {0, 0};
+    for (long i = 0; i < runs; i++) {
+        for (int c = 0; c < 2; c++) {
+            char why[160] = "";
+            dg_exam_stats st = {0};
+            int res = one_exam(cands[c], why, sizeof why, &st);
+            if (res == DG_EXAM_PASS) passes[c]++;
+            printf("exam-p8 %ld v%d %s: frames %llu missed %llu out_of_env %llu mean_div %llu progress %llu/1000%s%s\n", i,
+                   names[c], res == DG_EXAM_PASS ? "PASS" : res == DG_EXAM_FAIL ? "FAIL" : "NO RESULT",
+                   (unsigned long long)st.frames, (unsigned long long)st.missed, (unsigned long long)st.out_of_env,
+                   (unsigned long long)(st.scored ? st.div_sum / st.scored : 0),
+                   (unsigned long long)(st.moving ? st.agree * 1000 / st.moving : 0), why[0] ? ", why: " : "", why);
+            fflush(stdout);
+        }
+    }
+    reap(driver);
+    printf("exam-p8 reported: v3 passed %ld/%ld, v5 passed %ld/%ld\n", passes[0], runs, passes[1], runs);
+}
+
 /* Diagnosis of candidate misses (p2/NN-POLICY-PREREG.md): instant v1 against v1 with a 5 ms think,
    with the supervisor's own stall counters for the same window. Reported, not scored. */
 static void run_exam_diag(long runs) {
@@ -1211,6 +1240,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(f, "timing")) run_timing(trials);
         else if (!strcmp(f, "exam-nn")) run_exam_nn(trials);
         else if (!strcmp(f, "exam-p6")) run_exam_p6(trials);
+        else if (!strcmp(f, "exam-p8")) run_exam_p8(trials);
         else if (!strcmp(f, "exam-diag")) run_exam_diag(trials);
         else if (!strcmp(f, "ab")) { run_ab(9, 20); return 0; }
         else { fprintf(stderr, "unknown fault %s\n", f); return 2; }

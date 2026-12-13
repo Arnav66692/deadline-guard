@@ -1,0 +1,8 @@
+{
+  "cases": 1000,
+  "worst_diff": 0,
+  "over_1": 0,
+  "goal_cases": 1000,
+  "goal_mismatch": 0,
+  "bar2_pass": true
+}

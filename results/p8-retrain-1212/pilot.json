@@ -1,0 +1,34 @@
+{
+  "driver": "v1 from results/nn-1108-a/weights.npz",
+  "driver_self": {
+    "mean_jerk": 1.2566889632107023,
+    "progress_agree": 1.0,
+    "outside": 0
+  },
+  "v3": {
+    "mean_jerk": 1.24878762541806,
+    "progress_agree": 1.0,
+    "outside": 0,
+    "name": "good retrain",
+    "tracking_error_driving_alone": 90.87866666666667,
+    "stage1_pass": true
+  },
+  "v4": {
+    "mean_jerk": 1.249289297658863,
+    "progress_agree": 0.8559732043170822,
+    "outside": 0,
+    "name": "flipped joint 3",
+    "tracking_error_driving_alone": 326.15166666666664,
+    "goes_to_guest": false
+  },
+  "v5": {
+    "mean_jerk": 1.2482859531772574,
+    "progress_agree": 0.7134350576851507,
+    "outside": 0,
+    "name": "swapped joints 1 and 2",
+    "tracking_error_driving_alone": 541.0981666666668,
+    "goes_to_guest": true
+  },
+  "expert_tracking_error": 91.21824999999998,
+  "v1_tracking_error": 90.9118333333333
+}

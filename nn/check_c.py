@@ -3,7 +3,7 @@
 
 Also checks the C goal schedule matches Python exactly, since driver and candidate rely on it.
 
-    python3 nn/check_c.py --run results/nn-<id>
+    python3 nn/check_c.py --run results/nn-<id>  [--versions 3,4,5]
 """
 import argparse
 import json
@@ -21,10 +21,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
+    ap.add_argument("--versions", default="1,2")
     args = ap.parse_args()
     run = pathlib.Path(args.run)
     w = np.load(run / "weights.npz")
-    nets = {v: {k: w[f"v{v}_{k}"] for k in ("w1", "b1", "w2", "b2", "w3", "b3")} for v in (1, 2)}
+    versions = [int(v) for v in args.versions.split(",")]
+    nets = {v: {k: w[f"v{v}_{k}"] for k in ("w1", "b1", "w2", "b2", "w3", "b3")} for v in versions}
 
     with tempfile.TemporaryDirectory() as tmp:
         exe = pathlib.Path(tmp) / "c_check"
@@ -33,7 +35,7 @@ def main():
         rng = np.random.default_rng(7)
         cases, lines = [], []
         for i in range(1000):
-            v = 1 + i % 2
+            v = versions[i % len(versions)]
             pose = rng.integers(-1000, 1001, 4)
             g = rng.integers(-900, 901, 4)
             cases.append((v, pose, g))

@@ -1,0 +1,63 @@
+== Sat 19:13:00 P8 start on 8f0e157+worktree, load 4.38 6.54 7.18
+guest up
+  880661   1 dg_actuator_t    dg_actuator       
+  901142   1 dg_supervisor_t  dg_supervisor     
+== 19:13:22 exam-p8, load before 3.88 6.30 7.07
+exam: driver never healthy
+exam-p8 0 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 0 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 1 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 1 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 2 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 2 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 3 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 3 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 4 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 4 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 5 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 5 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 6 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 6 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 7 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 7 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 8 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 8 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 9 v3 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 9 v5 NO RESULT: frames 0 missed 0 out_of_env 0 mean_div 0 progress 0/1000, why: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ€‹å6
+exam-p8 reported: v3 passed 0/10, v5 passed 0/10
+rc=0
+   load after 28.66 22.33 14.35
+scp: remote readdir("/tmp/dg/results/p8-1212-guest/"): No such file or directory
+scp: /tmp/dg/results/p8-1212-guest/*: No such file or directory
+== 19:25:15 P8 done
+== retry on the standard image (see prereg deviation)
+== Sat 19:27:46 P8 start on 8f0e157+worktree, load 21.80 23.38 16.16
+guest up
+  778262   1 -                dg_actuator       
+  798741   1 -                dg_supervisor     
+== 19:32:30 exam-p8, load before 8.61 14.91 14.34
+exam-p8 0 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 0 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 7 progress 727/1000, why: doesn't move the arm the way the task needs
+exam-p8 1 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 1 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 8 progress 811/1000, why: doesn't move the arm the way the task needs
+exam-p8 2 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 2 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 9 progress 741/1000, why: doesn't move the arm the way the task needs
+exam-p8 3 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 3 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 10 progress 488/1000, why: doesn't move the arm the way the task needs
+exam-p8 4 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 4 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 9 progress 792/1000, why: doesn't move the arm the way the task needs
+exam-p8 5 v3 PASS: frames 300 missed 1 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 5 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 9 progress 618/1000, why: doesn't move the arm the way the task needs
+exam-p8 6 v3 PASS: frames 300 missed 1 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 6 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 9 progress 809/1000, why: doesn't move the arm the way the task needs
+exam-p8 7 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 7 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 9 progress 416/1000, why: doesn't move the arm the way the task needs
+exam-p8 8 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 8 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 6 progress 789/1000, why: doesn't move the arm the way the task needs
+exam-p8 9 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 9 v5 PASS: frames 300 missed 0 out_of_env 0 mean_div 3 progress 909/1000
+exam-p8 reported: v3 passed 10/10, v5 passed 1/10
+rc=0
+   load after 8.39 11.51 12.98
+scp: /tmp/dg/results/p8-1212/*: No such file or directory
+== 19:35:49 P8 done

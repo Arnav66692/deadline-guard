@@ -46,7 +46,7 @@ static void usage(void) {
             "  [--crash-after N] [--hang-after N] [--late-every K --late-ms X]\n"
             "  [--bad-every K] [--wild-after N] [--hog] [--try-actuator N]\n"
             "  [--role driver|candidate] [--step N] [--cap N] [--amp N] [--drift N] [--bias N] [--slow-ms N]\n"
-            "  [--nn 1|2] [--goal-seed N] [--stats-every N] [--nn-think-ms N] [--stale-obs-every K] [--wall]\n");
+            "  [--nn 1-5] [--goal-seed N] [--stats-every N] [--nn-think-ms N] [--stale-obs-every K] [--wall]\n");
 }
 
 static int cmp_u64(const void *a, const void *b) {
@@ -133,7 +133,7 @@ int main(int argc, char **argv) {
         default: usage(); return 2;
         }
     }
-    if (nn < 0 || nn > 2 || stats_every < 1) {
+    if (nn < 0 || nn > 5 || stats_every < 1) {
         usage();
         return 2;
     }

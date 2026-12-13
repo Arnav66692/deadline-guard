@@ -1,6 +1,7 @@
 #include "dg_nn.h"
 #include <math.h>
 #include "dg_nn_weights.h"
+#include "dg_nn_weights_p8.h"
 
 /* splitmix64. nn/train.py has the same function, so goals match on both sides. */
 static uint64_t mix(uint64_t x) {
@@ -22,9 +23,12 @@ typedef struct {
     const float *w1, *b1, *w2, *b2, *w3, *b3;
 } dg_nn_net;
 
-static const dg_nn_net NETS[2] = {
+static const dg_nn_net NETS[5] = {
     {dg_nn_v1_w1, dg_nn_v1_b1, dg_nn_v1_w2, dg_nn_v1_b2, dg_nn_v1_w3, dg_nn_v1_b3},
     {dg_nn_v2_w1, dg_nn_v2_b1, dg_nn_v2_w2, dg_nn_v2_b2, dg_nn_v2_w3, dg_nn_v2_b3},
+    {dg_nn_v3_w1, dg_nn_v3_b1, dg_nn_v3_w2, dg_nn_v3_b2, dg_nn_v3_w3, dg_nn_v3_b3},
+    {dg_nn_v4_w1, dg_nn_v4_b1, dg_nn_v4_w2, dg_nn_v4_b2, dg_nn_v4_w3, dg_nn_v4_b3},
+    {dg_nn_v5_w1, dg_nn_v5_b1, dg_nn_v5_w2, dg_nn_v5_b2, dg_nn_v5_w3, dg_nn_v5_b3},
 };
 
 /* out = tanh(w x + b), w is rows x cols, row major. */
@@ -37,7 +41,7 @@ static void layer(const float *w, const float *b, const float *x, int rows, int 
 }
 
 int dg_nn_move(int version, const int32_t pose[DG_JOINTS], const int32_t goal[DG_JOINTS], int32_t move[DG_JOINTS]) {
-    if (version < 1 || version > 2) return -1;
+    if (version < 1 || version > 5) return -1;
     const dg_nn_net *n = &NETS[version - 1];
     float x[2 * DG_JOINTS], h1[DG_NN_HIDDEN], h2[DG_NN_HIDDEN], y[DG_JOINTS];
     for (int j = 0; j < DG_JOINTS; j++) {
