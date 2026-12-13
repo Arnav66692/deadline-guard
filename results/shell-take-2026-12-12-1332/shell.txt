@@ -1,0 +1,15 @@
+# uname -a
+QNX dg 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+# pidin -F "%a %b %N %p %J" | grep -E "pid|dg_"
+     pid tid name               prio STATE         
+  851989   1 dg_actuator        100f RECEIVE       
+  888854   1 dg_supervisor      100f RECEIVE       
+  962585   1 dg_policy           10r REPLY         
+ 1015834   1 pidin               10r REPLY         
+# slay -f dg_policy
+# pidin -F "%a %b %N %p %J" | grep -E "pid|dg_"
+     pid tid name               prio STATE         
+  851989   1 dg_actuator        100f RECEIVE       
+  888854   1 dg_supervisor      100f RECEIVE       
+ 1060889   1 dg_policy           10r REPLY         
+ 1069082   1 pidin               10r REPLY         
