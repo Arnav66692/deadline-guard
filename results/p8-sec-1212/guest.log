@@ -1,0 +1,43 @@
+== Sat 19:54:47 P8 enforcing start on 99041fd, load 11.65 18.10 16.15
+guest up
+== 19:57:31 exam-p8 enforcing, load before 7.41 14.62 15.14
+  864277   1 dg_actuator_t    dg_actuator       
+  884758   1 dg_supervisor_t  dg_supervisor     
+  933912   1 dg_torture_t     dg_torture        
+  950297   1 dg_policy_t      dg_policy         
+  954394   1 dg_policy_t      dg_policy         
+   load after 7.29 14.48 15.08
+== 19:57:37 P8 enforcing done
+== run 2 (run 1 stopped by the runner wait bug, see addendum note)
+== Sat 19:58:02 P8 enforcing start on 99041fd, load 10.29 14.53 15.08
+guest up
+== 19:58:53 exam-p8 enforcing, load before 8.33 13.34 14.61
+  880661   1 dg_actuator_t    dg_actuator       
+  901142   1 dg_supervisor_t  dg_supervisor     
+  966682   1 dg_torture_t     dg_torture        
+  978969   1 dg_policy_t      dg_policy         
+  983067   1 dg_policy_t      dg_policy         
+harness_rc=0
+exam-p8 0 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 0 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 6 progress 768/1000, why: doesn't move the arm the way the task needs
+exam-p8 1 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 1 v5 FAIL: frames 300 missed 1 out_of_env 0 mean_div 8 progress 528/1000, why: doesn't move the arm the way the task needs
+exam-p8 2 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 2 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 5 progress 886/1000, why: doesn't move the arm the way the task needs
+exam-p8 3 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 3 v5 FAIL: frames 300 missed 1 out_of_env 0 mean_div 12 progress 442/1000, why: doesn't move the arm the way the task needs
+exam-p8 4 v3 PASS: frames 300 missed 1 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 4 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 4 progress 834/1000, why: doesn't move the arm the way the task needs
+exam-p8 5 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 5 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 6 progress 622/1000, why: doesn't move the arm the way the task needs
+exam-p8 6 v3 PASS: frames 300 missed 1 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 6 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 6 progress 787/1000, why: doesn't move the arm the way the task needs
+exam-p8 7 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 7 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 9 progress 805/1000, why: doesn't move the arm the way the task needs
+exam-p8 8 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 8 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 9 progress 741/1000, why: doesn't move the arm the way the task needs
+exam-p8 9 v3 PASS: frames 300 missed 0 out_of_env 0 mean_div 0 progress 1000/1000
+exam-p8 9 v5 FAIL: frames 300 missed 0 out_of_env 0 mean_div 7 progress 642/1000, why: doesn't move the arm the way the task needs
+exam-p8 reported: v3 passed 10/10, v5 passed 0/10
+   load after 10.33 11.03 13.29
+== 20:02:12 P8 enforcing done
